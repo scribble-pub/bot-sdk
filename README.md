@@ -7,7 +7,8 @@ This repository contains the official bot ecosystem for [scribble.pub](https://s
 [scribble.pub](https://scribble.pub) is a multiplayer, vector-based drawing space where you can draw, chat, and create
 animations together in real-time. Born from the community of lunchtimers.com, it is designed for artists, casual
 doodlers, and chatterboxes, with the focus on common rooms, on the site-global community — and now, bots are joining in
-too, bringing even more interactions and games to the canvas. Learn more at
+too, bringing even more interactions and games to the canvas. It runs in the browser and as an app for iPad and iPhone
+on the [App Store](https://apps.apple.com/us/app/scribble-pub/id6834097749). Learn more at
 [scribble.pub/about](https://scribble.pub/about).
 
 ![A scribble.pub room, showing collaborative drawings alongside live chat](https://cdn.scribble.pub/media/main-room-light.png)
