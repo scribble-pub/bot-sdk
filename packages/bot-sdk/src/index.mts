@@ -1,5 +1,6 @@
 import type {
     Action,
+    ButtonPressedTrigger,
     ChatAddressedTrigger,
     ErrorResponse,
     GetLogoOptions,
@@ -7,6 +8,7 @@ import type {
     GetScratchpadStateOptions,
     IncomingTrigger,
     ScratchpadStateResponse,
+    SpResyncTrigger,
     SupportedTriggerType,
     Trigger,
     TriggerBase,
@@ -27,6 +29,7 @@ export type {
     AddMessageAction,
     AddMessagePayload,
     AnimationMode,
+    ButtonPressedTrigger,
     ChatAddressedTrigger,
     ChatTriggerBase,
     CheckSessionAction,
@@ -37,7 +40,9 @@ export type {
     HookRequest,
     HookResponse,
     IncomingTrigger,
+    Json,
     LayerPosition,
+    MenuButton,
     OutboundReplyTarget,
     PutLayerAction,
     PutLayerPayload,
@@ -50,15 +55,21 @@ export type {
     RgbaComponents,
     RoomMessage,
     ScratchpadLayerMessage,
+    ScratchpadMemoryMessage,
     ScratchpadMessage,
     ScratchpadObjectMessage,
     ScratchpadObjectPayload,
     ScratchpadObjectPayloadLineFloats,
     ScratchpadRollMessage,
     ScratchpadStateResponse,
+    SetMemoryAction,
+    SetMenuAction,
+    SetPlayheadAction,
+    SpResyncTrigger,
     SupportedTriggerType,
     Trigger,
     TriggerBase,
+    TriggerContext,
     ValidationError,
 } from "@scribble-pub/api"
 export {
@@ -68,6 +79,9 @@ export {
     FOREGROUND_LAYER_ID,
     MAX_ACTIONS,
     MAX_LOCAL_ID,
+    MAX_MEMORY_BYTES,
+    MAX_MENU_BUTTONS,
+    MAX_MENU_PAYLOAD_BYTES,
     MAX_PAYLOAD_BYTES,
     quoteRange,
     rgbaToComponents,
@@ -165,6 +179,8 @@ type EventMap = {
     hook: Handler<Trigger>
     unsupported: Handler<TriggerBase>
     "chat.addressed": Handler<ChatAddressedTrigger>
+    "button.pressed": Handler<ButtonPressedTrigger>
+    "sp.resync": Handler<SpResyncTrigger>
 }
 
 /**

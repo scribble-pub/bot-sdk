@@ -7,7 +7,7 @@ This package provides low-level HTTP clients, cryptographic signature verificati
 > [!NOTE]  
 > If you are building a bot in Node.js, Cloudflare Workers, Deno, or Bun, **you should use the official [`@scribble-pub/bot-sdk`](../bot-sdk) instead.** It wraps this package, abstracting away cryptographic validation and HTTP routing, and provides a much better Developer Experience.
 > 
-> **For full conceptual documentation** (including how addressing works, message IDs, and quote offsets), please read the [Bot SDK Developer Guide](../bot-sdk/README.md).
+> **For full conceptual documentation** (including addressing, drawing, memory, menus, message IDs, and quote offsets), please read the [Bot SDK Developer Guide](../bot-sdk/README.md).
 
 ## Non-JavaScript Environments
 

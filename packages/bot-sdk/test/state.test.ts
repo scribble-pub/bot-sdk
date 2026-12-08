@@ -60,6 +60,19 @@ describe("ScratchpadState", () => {
         expect(state.lastEventId).toBe(1)
     })
 
+    it("should keep the bot's memory with its session", () => {
+        const state = ScratchpadState.fromMessages([
+            meta(1),
+            { type: "sp.memory", memory: { dice: [1, 2] }, rev: 3 },
+        ])
+        expect(state.memory).toEqual({ dice: [1, 2] })
+        expect(state.memoryRev).toBe(3)
+
+        state.applyMessage(meta(2))
+        expect(state.memory).toBeUndefined()
+        expect(state.memoryRev).toBe(0)
+    })
+
     it("should let layers own frame lifetime", () => {
         const state = ScratchpadState.fromMessages([meta(1), layer(1, [100, 101], 2)])
 
@@ -236,5 +249,18 @@ describe("RoomState", () => {
         expect(state.visibleFrameId(2)).toBe(21)
         expect(state.visibleFrameId(3, 0, 0.5)).toBe(31)
         expect(state.visibleFrameId(404)).toBeUndefined()
+    })
+
+    it("shows a manual layer's frame by its playhead, apart from every other layer", () => {
+        const state = ScratchpadState.fromMessages([
+            meta(1),
+            { ...layer(1, [10, 11, 12, 13], 2), animationMode: "manual", playhead: 0.6 },
+            { ...layer(2, [20, 21], 3), animationMode: "manual", playhead: 0 },
+        ])
+        expect(state.visibleFrameId(1)).toBe(12)
+        expect(state.visibleFrameId(2)).toBe(20)
+        state.applyMessage({ ...layer(2, [20, 21], 4), animationMode: "manual", playhead: 0.75 })
+        expect(state.layers.get(2)?.playhead).toBe(0.75)
+        expect(state.visibleFrameId(2)).toBe(21)
     })
 })

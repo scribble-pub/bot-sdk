@@ -50,6 +50,9 @@ function hookPayload(overrides: Partial<ChatAddressedTrigger> = {}): AddressedPa
             userId: "uK3n9Qw2zL",
             messageId: 4210,
             directUrl: "https://eu.scribble.pub",
+            spSession: 1764590000,
+            triggerId: "t9f3Kq0Lz2mA",
+            attempt: 1,
             ...overrides,
         },
     }
@@ -469,6 +472,113 @@ describe("scribble.pub bot with Hono", () => {
         expect(data.details).toEqual(
             expect.arrayContaining([expect.objectContaining({ path: "actions.0.text" })]),
         )
+    })
+})
+
+describe("menus", () => {
+    it('delivers a button press to the "button.pressed" handler, payload and memory', async () => {
+        const bot = new ScribblePubBot({ token: TOKEN })
+        const pressed = vi.fn()
+        bot.on("button.pressed", (trigger) => {
+            pressed(trigger)
+            return [
+                { type: "sp.setPlayhead", layerLocalId: 7, playhead: 0.5 },
+                { type: "sp.setMemory", memory: { dice: [7] } },
+                {
+                    type: "sp.setMenu",
+                    buttons: [{ id: "roll", label: "Roll", payload: trigger.payload }],
+                },
+            ]
+        })
+        const payload = {
+            trigger: {
+                type: "button.pressed",
+                room: "main",
+                timestamp: 1779999999,
+                directUrl: "https://eu.scribble.pub",
+                username: "TheBestArtist",
+                userId: "uK3n9Qw2zL",
+                buttonId: "roll",
+                payload: { die: 7 },
+                spSession: 1764590000,
+                spMemory: { dice: [7] },
+                triggerId: "t9f3Kq0Lz2mA",
+                attempt: 2,
+            },
+        }
+
+        const res = await postHook(bot, JSON.stringify(payload))
+
+        expect(res.status).toBe(200)
+        expect(pressed).toHaveBeenCalledWith(payload.trigger)
+        expect((await res.json()).actions).toHaveLength(3)
+    })
+
+    it('delivers a canvas replacement to the "sp.resync" handler', async () => {
+        const bot = new ScribblePubBot({ token: TOKEN })
+        bot.on("sp.resync", (trigger) => [
+            {
+                type: "sp.setMenu",
+                buttons: [{ id: "add", label: `Add a die to ${trigger.spSession}` }],
+            },
+        ])
+        const res = await postHook(
+            bot,
+            JSON.stringify({
+                trigger: {
+                    type: "sp.resync",
+                    reason: "restored",
+                    room: "main",
+                    timestamp: 1,
+                    directUrl: AP,
+                    spSession: 42,
+                    triggerId: "t9f3Kq0Lz2mA",
+                    attempt: 1,
+                },
+            }),
+        )
+        expect(res.status).toBe(200)
+        expect((await res.json()).actions[0].buttons[0].label).toBe("Add a die to 42")
+    })
+
+    it("accepts memory writes", async () => {
+        const fetchMock = vi.fn<typeof fetch>(async () => Response.json({ ok: true }))
+        vi.stubGlobal("fetch", fetchMock)
+        const bot = new ScribblePubBot({ token: TOKEN })
+        await bot.sendActions("main", [
+            { type: "sp.setMemory", memory: { dice: [1, 2], turn: null }, rev: 3 },
+            { type: "sp.setMemory", memory: null },
+        ])
+        expect(fetchMock).toHaveBeenCalledOnce()
+        vi.unstubAllGlobals()
+    })
+
+    it("rejects menus, memories and playheads that the platform does", async () => {
+        const bot = new ScribblePubBot({ token: TOKEN })
+        const bad: unknown[] = [
+            {
+                type: "sp.setMenu",
+                buttons: [
+                    { id: "a", label: "A" },
+                    { id: "a", label: "B" },
+                ],
+            },
+            { type: "sp.setMenu", buttons: [{ id: "a b", label: "A" }] },
+            { type: "sp.setMenu", buttons: [{ id: "a", label: "  " }] },
+            { type: "sp.setMenu", buttons: [{ id: "a", label: "A", payload: "x".repeat(1023) }] },
+            { type: "sp.setMemory", memory: "x".repeat(8191) },
+            { type: "sp.setMemory", memory: 1, rev: -1 },
+            { type: "sp.setMemory" },
+            { type: "sp.setPlayhead", layerLocalId: 1, playhead: 1 },
+            { type: "sp.setPlayhead", layerLocalId: 1, playhead: 0.5, frameLocalId: 2 },
+            { type: "sp.setPlayhead", playhead: 0.5 },
+        ]
+        for (const action of bad) {
+            await expect(
+                bot.sendActions("main", [action as Action]),
+                JSON.stringify(action),
+            ).rejects.toThrow(ScribblePubValidationError)
+        }
     })
 })
 

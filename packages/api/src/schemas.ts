@@ -1,7 +1,7 @@
 /**
  * The trigger types this package version supports.
  */
-export const SUPPORTED_TRIGGER_TYPES = ["chat.addressed"] as const
+export const SUPPORTED_TRIGGER_TYPES = ["chat.addressed", "button.pressed", "sp.resync"] as const
 
 /**
  * The largest value a local message ID can contain.
@@ -20,6 +20,21 @@ export const MAX_ACTIONS = 5000
  * The largest size of a single request or hook response, in bytes of JSON.
  */
 export const MAX_PAYLOAD_BYTES = 4 * 1024 * 1024
+
+/**
+ * The most buttons in a bot's menu ({@link SetMenuAction}).
+ */
+export const MAX_MENU_BUTTONS = 20
+
+/**
+ * The largest {@link MenuButton.payload}, in bytes of JSON.
+ */
+export const MAX_MENU_PAYLOAD_BYTES = 1024
+
+/**
+ * The largest {@link SetMemoryAction.memory}, in bytes of JSON.
+ */
+export const MAX_MEMORY_BYTES = 8 * 1024
 
 /**
  * The ID of the default foreground layer, `fg` in the UI. Every drawing session starts with it.
@@ -51,10 +66,12 @@ export const BACKGROUND_FRAME_ID = 1
  * - `sequential`: in order, in a loop.
  * - `random`: in a random order, different for every viewer.
  * - `roll`: the frame selected by the room's last dice roll ({@link ScratchpadRollMessage}), the same for everyone.
+ * - `manual`: the frame your bot shows with {@link SetPlayheadAction}, the same for everyone. Each `manual` layer
+ *   has its own current playhead.
  *
  * Expect more modes in the future.
  */
-export type AnimationMode = "sequential" | "random" | "roll"
+export type AnimationMode = "sequential" | "random" | "roll" | "manual"
 
 export type SupportedTriggerType = (typeof SUPPORTED_TRIGGER_TYPES)[number]
 
@@ -85,50 +102,87 @@ export type TriggerBase = {
 }
 
 /**
+ * Any JSON value. Use something like JsonNode in other languages.
+ */
+export type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
+
+/**
+ * What every trigger from a room tells your bot about the canvas, so your bot needs no storage of its own.
+ *
+ * Answers use optimistic concurrency, so answer as if your bot were the only one acting: an answer that writes
+ * {@link SetMemoryAction memory} applies only if the memory is still {@link memory}, on the same canvas. Otherwise,
+ * none of the answer is applied, chat messages included, and your bot gets the trigger again with the memory as it
+ * is now, up to 3 attempts. Answers that don't write the memory are applied as they are.
+ */
+export type TriggerContext = {
+    /**
+     * The current canvas session: a clear or a gallery restore starts a new one.
+     */
+    spSession: number
+
+    /**
+     * What your bot remembers about this canvas ({@link SetMemoryAction}). A clear drops it and a gallery restore
+     * brings back what there were before clearing. Absent on a fresh or cleared canvas.
+     */
+    spMemory?: Json | undefined
+
+    /**
+     * The same for every attempt of a trigger.
+     */
+    triggerId: string
+
+    /**
+     * 1 for the first attempt.
+     */
+    attempt: number
+}
+
+/**
  * A base for all chat events that trigger a webhook.
  */
-export type ChatTriggerBase = TriggerBase & {
-    /**
-     * The username of the user who triggered the hook.
-     */
-    username: string
+export type ChatTriggerBase = TriggerBase &
+    TriggerContext & {
+        /**
+         * The username of the user who triggered the hook.
+         */
+        username: string
 
-    /**
-     * The ID of the user who triggered the hook.
-     *
-     * Unlike {@link ChatTriggerBase.username}, which its owner can change, this one is stable.
-     * Always key your per-user storage on this ID, not the username.
-     *
-     * The first letter indicates the author type: `u` (registered user), `g` (guest), or `b` (bot).
-     * Treat the ID as a single string, and expect new prefix letters in the future.
-     *
-     * A guest's identity is tied to their browser session. If their session expires, or they clear
-     * their cookies, they will return under a new guest ID.
-     *
-     * It is 10 characters long today, but this is not part of the contract. Ensure your storage
-     * can accommodate longer IDs. Always compare the whole string case-sensitively.
-     */
-    userId: string
+        /**
+         * The ID of the user who triggered the hook.
+         *
+         * Unlike {@link ChatTriggerBase.username}, which its owner can change, this one is stable.
+         * Always key your per-user storage on this ID, not the username.
+         *
+         * The first letter indicates the author type: `u` (registered user), `g` (guest), or `b` (bot).
+         * Treat the ID as a single string, and expect new prefix letters in the future.
+         *
+         * A guest's identity is tied to their browser session. If their session expires, or they clear
+         * their cookies, they will return under a new guest ID.
+         *
+         * It is 10 characters long today, but this is not part of the contract. Ensure your storage
+         * can accommodate longer IDs. Always compare the whole string case-sensitively.
+         */
+        userId: string
 
-    /**
-     * The room-global unique ID of the chat message that triggered the hook.
-     *
-     * Use it to reply to this message ({@link OutboundReplyTarget.messageId}), to record the message
-     * in your own storage, and as a deduplication key — it is stable and unique.
-     *
-     * IDs rise monotonically, so sorting by it gives chronological order. They come from the chat's global event
-     * counter, shared with other events (such as message editing), so expect gaps: consecutive messages rarely
-     * have consecutive IDs.
-     */
-    messageId: number
+        /**
+         * The room-global unique ID of the chat message that triggered the hook.
+         *
+         * Use it to reply to this message ({@link OutboundReplyTarget.messageId}), to record the message
+         * in your own storage, and as a deduplication key — it is stable and unique.
+         *
+         * IDs rise monotonically, so sorting by it gives chronological order. They come from the chat's global event
+         * counter, shared with other events (such as message editing), so expect gaps: consecutive messages rarely
+         * have consecutive IDs.
+         */
+        messageId: number
 
-    /**
-     * The text that triggered the hook.
-     *
-     * When the message opens with your bot's tag, the tag is part of the text — the platform does not strip it.
-     */
-    text: string
-}
+        /**
+         * The text that triggered the hook.
+         *
+         * When the message opens with your bot's tag, the tag is part of the text — the platform does not strip it.
+         */
+        text: string
+    }
 
 /**
  * The message a chat message is a reply to, delivered only while that message is still live.
@@ -237,9 +291,60 @@ export type ChatAddressedTrigger = ChatTriggerBase & {
 }
 
 /**
+ * Someone clicked a button of your bot's menu ({@link SetMenuAction}).
+ *
+ * The button sends back the {@link MenuButton.payload} it had when the person saw it, even if your bot has replaced
+ * the button since then. Compare it with {@link TriggerContext.spMemory} to tell what the press means now, e.g. ignore an
+ * "End turn" whose payload names a turn that is over.
+ */
+export type ButtonPressedTrigger = TriggerBase &
+    TriggerContext & {
+        type: "button.pressed"
+
+        /**
+         * The username of the user who pressed the button.
+         */
+        username: string
+
+        /**
+         * The ID of the user who pressed the button. The same as {@link ChatTriggerBase.userId}.
+         */
+        userId: string
+
+        /**
+         * The {@link MenuButton.id} of the button.
+         */
+        buttonId: string
+
+        /**
+         * The {@link MenuButton.payload} of the button as the person saw it. Absent if it had none.
+         */
+        payload?: Json | undefined
+    }
+
+/**
+ * Time to resync: the canvas was replaced by another one, and your bot had a menu or a memory on either of them. Forget
+ * what you assumed about it; the context is the new canvas: set your menu ({@link SetMenuAction}) from its {@link TriggerContext.spMemory}, whatever the {@link reason} is.
+ *
+ * Menus and memories belong to the canvas: a clear drops them, a drawing restored from the gallery brings back the
+ * ones it was saved with, and a restart can roll them back to the last backup, up to a few minutes old. Handling the
+ * clear, which is common, handles the other two, which are rare and hard to test.
+ */
+export type SpResyncTrigger = TriggerBase &
+    TriggerContext & {
+        type: "sp.resync"
+
+        /**
+         * What replaced the canvas: `cleared` (an empty one), `restored` (a drawing from the gallery), or `restarted`
+         * (the canvas's own backup, after a server restart).
+         */
+        reason: "cleared" | "restored" | "restarted" | (string & {})
+    }
+
+/**
  * A specific event that caused this webhook to fire, supported by this package version.
  */
-export type Trigger = ChatAddressedTrigger
+export type Trigger = ChatAddressedTrigger | ButtonPressedTrigger | SpResyncTrigger
 
 /**
  * A trigger object as it comes from the platform.
@@ -419,6 +524,12 @@ export type PutLayerPayload = {
      * Ignored if the layer already exists.
      */
     position?: LayerPosition | undefined
+
+    /**
+     * For a `manual` layer: the frame it shows, as in {@link SetPlayheadAction.playhead}. Without it, a new layer
+     * shows its first frame, and an existing one keeps its playhead.
+     */
+    playhead?: number | undefined
 }
 
 /**
@@ -491,6 +602,108 @@ export type RemoveObjectAction = {
 }
 
 /**
+ * Shows a frame of a `manual` layer ({@link AnimationMode}), to everyone.
+ *
+ * Give the layer by exactly one of `layerLocalId` or `layerId`, and the frame by exactly one of `frameLocalId` or
+ * `playhead`. Nothing happens if the layer or the frame is not there.
+ */
+export type SetPlayheadAction = {
+    type: "sp.setPlayhead"
+
+    /**
+     * The {@link PutLayerPayload.localId} of your bot's layer.
+     */
+    layerLocalId?: number | undefined
+
+    /**
+     * The global ID of any layer.
+     */
+    layerId?: number | undefined
+
+    /**
+     * Your bot's ID of the frame to show, one of the layer's {@link PutLayerPayload.frameLocalIds}.
+     */
+    frameLocalId?: number | undefined
+
+    /**
+     * Where in the frame program to stand, from 0 up to but not including 1: the layer shows
+     * `frames[Math.floor(playhead * frames.length)]`. `Math.random()` shows a random frame without knowing how many
+     * there are, and the position survives frames being added or removed.
+     */
+    playhead?: number | undefined
+}
+
+/**
+ * A button of your bot's menu ({@link SetMenuAction}).
+ */
+export type MenuButton = {
+    /**
+     * Your own ID for the button, unique in the menu: 1 to 32 letters, digits, `-`, `_` or `.`.
+     */
+    id: string
+
+    /**
+     * The text on the button, at most 40 characters.
+     */
+    label: string
+
+    /**
+     * A longer description, shown on hover. At most 100 characters.
+     */
+    desc?: string | undefined
+
+    /**
+     * What the button is about, e.g. `{ do: "roll", die: 7 }`: any JSON, at most {@link MAX_MENU_PAYLOAD_BYTES} bytes.
+     * It travels sealed with the button, so people can't read or change it, and a press brings back the payload the
+     * person saw in {@link ButtonPressedTrigger.payload}.
+     */
+    payload?: Json | undefined
+}
+
+/**
+ * Replaces your bot's menu: its controls for the canvas, shown to everyone with your bot's entry among the people
+ * who drew. A press reaches your bot as a {@link ButtonPressedTrigger}.
+ *
+ * Build the menu from your bot's memory and send it whole each time. It belongs to the drawing session: a canvas
+ * clear removes it, and a drawing restored from the gallery brings it back (see {@link SpResyncTrigger}). It is
+ * applied together with the rest of the answer. An empty list removes the menu.
+ */
+export type SetMenuAction = {
+    type: "sp.setMenu"
+
+    /**
+     * At most {@link MAX_MENU_BUTTONS}.
+     */
+    buttons: MenuButton[]
+}
+
+/**
+ * Replaces what your bot remembers about this canvas: any JSON, at most {@link MAX_MEMORY_BYTES} bytes, private to
+ * your bot. Every trigger from the room brings it back in {@link TriggerContext.spMemory}. It belongs to the drawing
+ * session, like the menu: a clear drops it.
+ *
+ * In an answer to a trigger, it applies only if the memory is still the one the trigger brought, on the same canvas;
+ * otherwise none of the answer is applied, and the trigger comes again with the new memory. Two votes cast at once are both counted, without your bot doing
+ * anything about it.
+ */
+export type SetMemoryAction = {
+    type: "sp.setMemory"
+
+    /**
+     * The new memory, `null` to drop it.
+     */
+    memory: Json
+
+    /**
+     * For requests your bot makes on its own: the {@link ScratchpadMemoryMessage.rev} it read. The request fails with
+     * 409 Conflict, applying nothing, if the memory has changed since. Leave it out to write regardless. Revisions
+     * start over on a new canvas, so start the request with a {@link CheckSessionAction} too. Answers to triggers
+     * don't need either.
+     */
+    rev?: number | undefined
+}
+
+/**
  * Cancels the whole drawing of the request (all its `sp.*` actions) unless the room is still on the drawing session
  * your bot read, so a canvas clear since then doesn't put it into another drawing. The cancellation is silent. Chat
  * actions are not affected.
@@ -518,6 +731,9 @@ export type Action =
     | RemoveLayerAction
     | PutObjectAction
     | RemoveObjectAction
+    | SetPlayheadAction
+    | SetMenuAction
+    | SetMemoryAction
 
 /**
  * The JSON payload your bot server must return to scribble.pub.
@@ -556,6 +772,25 @@ export type ScratchpadMessage =
     | ScratchpadRollMessage
     | ScratchpadObjectMessage
     | ScratchpadLastEventIdMessage
+    | ScratchpadMemoryMessage
+
+/**
+ * What your bot remembers about the canvas ({@link SetMemoryAction}), only in your bot's own state read and only once
+ * it has written one.
+ */
+export type ScratchpadMemoryMessage = {
+    type: "sp.memory"
+
+    /**
+     * Absent if your bot dropped it.
+     */
+    memory?: Json | undefined
+
+    /**
+     * Goes up with every change; give it as {@link SetMemoryAction.rev} to write only if nothing changed since.
+     */
+    rev: number
+}
 
 /**
  * The scratchpad's global event counter value, closing a state snapshot.
@@ -670,6 +905,12 @@ export type ScratchpadLayerMessage = {
      * This is a shared counter across all scratchpad events in the room, within the session.
      */
     lastEventId: number
+
+    /**
+     * Present on `manual` layers only: the frame shown is `frames[Math.floor(playhead * frames.length)]`
+     * (see {@link SetPlayheadAction.playhead}).
+     */
+    playhead?: number | undefined
 
     /**
      * The {@link PutLayerPayload.localId} your bot gave this layer.

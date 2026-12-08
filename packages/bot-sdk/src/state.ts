@@ -1,5 +1,6 @@
 import type {
     AnimationMode,
+    Json,
     RoomMessage,
     ScratchpadLayerMessage,
     ScratchpadObjectMessage,
@@ -30,6 +31,11 @@ export type ScratchpadLayer = {
      * See more at https://scribble.pub/docs/animations#animation-modes.
      */
     animationMode: AnimationMode
+
+    /**
+     * Present on `manual` layers only: the frame shown is `frames[Math.floor(playhead * frames.length)]`.
+     */
+    playhead?: number | undefined
 
     lastEventId: number
 
@@ -94,6 +100,8 @@ class DrawingSession {
     public ownFrames = new Map<number, ScratchpadFrame>()
     public ownObjects = new Map<number, ScratchpadObject>()
     public lastEventId = -1
+    public memory: Json | undefined = undefined
+    public memoryRev = 0
 }
 
 /**
@@ -162,6 +170,7 @@ export class ScratchpadState {
      *
      * - **`sequential`:** the frames loop on a clock shared by all viewers, so this is the frame everyone sees.
      * - **`roll`:** the frame selected by the last dice roll, the same for everyone.
+     * - **`manual`:** the frame its playhead stands on, the same for everyone.
      * - **`random`:** every viewer sees random frames of their own. Pass `random` (from 0 to 1, exclusive) to pick
      *   one; viewers use the same number for all layers at a time.
      *
@@ -180,6 +189,8 @@ export class ScratchpadState {
         switch (layer.animationMode) {
             case "roll":
                 return layer.frames[Math.min(Math.floor(this.session.roll * count), count - 1)]
+            case "manual":
+                return layer.frames[Math.min(Math.floor((layer.playhead ?? 0) * count), count - 1)]
             case "random":
                 return layer.frames[Math.min(Math.floor(random * count), count - 1)]
             default: {
@@ -212,6 +223,21 @@ export class ScratchpadState {
      */
     public get ownObjects(): ReadonlyMap<number, ScratchpadObject> {
         return this.session.ownObjects
+    }
+
+    /**
+     * What your bot remembers about this canvas (`sp.setMemory`), `undefined` if nothing.
+     */
+    public get memory(): Json | undefined {
+        return this.session.memory
+    }
+
+    /**
+     * The revision of {@link memory}, 0 if your bot has written none. Give it as `rev` with `sp.setMemory` to write
+     * only if nothing changed since.
+     */
+    public get memoryRev(): number {
+        return this.session.memoryRev
     }
 
     /**
@@ -251,6 +277,10 @@ export class ScratchpadState {
                 break
             case "sp.lastEventId":
                 this.trackEventId(msg.lastEventId)
+                break
+            case "sp.memory":
+                this.session.memory = msg.memory
+                this.session.memoryRev = msg.rev
                 break
         }
     }
@@ -308,6 +338,7 @@ export class ScratchpadState {
             }
             layer.frames = msg.frames
             layer.animationMode = msg.animationMode
+            layer.playhead = msg.playhead
             layer.lastEventId = msg.lastEventId
             layer.localId = msg.localId
             layer.frameIdsByLocalId = msg.frameIdsByLocalId
@@ -316,6 +347,7 @@ export class ScratchpadState {
                 layerId: msg.layerId,
                 frames: msg.frames,
                 animationMode: msg.animationMode,
+                playhead: msg.playhead,
                 lastEventId: msg.lastEventId,
                 localId: msg.localId,
                 frameIdsByLocalId: msg.frameIdsByLocalId,

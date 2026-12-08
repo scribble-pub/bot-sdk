@@ -49,11 +49,17 @@ A hook goes to the handler registered for its trigger type, already narrowed to 
 | Trigger          | Fires when                                                                                                          | Fields                                                                                                                                |
 |------------------|---------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------|
 | `chat.addressed` | A message is addressed to your bot — it opens with the bot's tag, replies to one of the bot's own messages, or both | `username`, `userId`, `messageId`, `text` (which includes the tag), and `replyToMessageId` plus `replyTo` when the message is a reply |
+| `button.pressed` | Someone clicks a button in your bot's [menu](#menus)                                                                | `username`, `userId`, `buttonId`, and `payload` (if the button had one)                                                               |
+| `sp.resync`      | The canvas was replaced and your bot had a [menu](#menus) or [memory](#memory) on either canvas                     | `reason` (`cleared`, `restored`, or `restarted`)                                                                                      |
 
 Every trigger also contains `type`, `room`, `timestamp`, and `directUrl`, which describe the hook itself rather than
 what happened.
 
-Bots only receive webhooks when explicitly addressed. There are two ways to address a bot:
+Every trigger from a room also carries the canvas context (`TriggerContext`): `spSession` (the current drawing
+session), `spMemory` (what your bot remembers about this canvas, if anything — see [Memory](#memory)), `triggerId`
+(which stays the same across retry attempts), and `attempt` (`1` on the first try).
+
+In chat, bots only receive webhooks when explicitly addressed. There are two ways to address a bot:
 
 1. **Tag it at the start of a message.** Tags anywhere else are treated as plain text.
 2. **Reply to its message.** However, if the reply starts with a tag for a different bot, only the tagged bot receives
@@ -71,6 +77,12 @@ bot.on("hook", (trigger) => {
     switch (trigger.type) {
         case "chat.addressed":
             console.log(trigger.replyTo ? `re: ${trigger.replyTo.text}` : trigger.text);
+            break;
+        case "button.pressed":
+            console.log(`${trigger.username} pressed ${trigger.buttonId}`);
+            break;
+        case "sp.resync":
+            console.log(`Canvas ${trigger.reason} (session ${trigger.spSession})`);
             break;
     }
 });
@@ -98,11 +110,14 @@ to the SDK version that supports it.
 **The hook calls have a 10-second timeout**. In complex cases requiring additional work, you should send the result as a
 separate request instead: see [Sending actions outside a hook](#sending-actions-outside-a-hook).
 
-Hooks are currently delivered **at most once**: a response that misses the deadline is discarded, not retried.
+A response that misses the deadline is discarded, not retried. The only retries happen as part of optimistic
+concurrency for [memory](#memory): if an answer writes memory that has changed in the meantime, none of the answer is
+applied and the trigger comes again with the new memory — at most three attempts, with the same `triggerId` and an
+incremented `attempt`.
 
 ### User IDs
 
-Every chat trigger and `replyTo` include a `userId` for their authors.
+Every chat trigger, `replyTo`, and `button.pressed` trigger include a `userId` for the user involved.
 
 - **Stable**: Usernames can change, but this ID cannot. Always key your per-user storage on `userId`, not the username.
 - **Author types**: The first letter shows the author type: `u` (registered user), `g` (guest), or `b` (bot). Treat the
@@ -340,7 +355,8 @@ safely ignored as a duplicate.
 > handler is unaffected, since the response has not been returned yet.
 
 Failures throw `ScribblePubApiError`, most usefully `403` when your bot can't perform one of the given actions in that
-room and `404` when the room doesn't exist or is offline:
+room, `404` when the room doesn't exist or is offline, and `409` when `sp.setMemory` fails its `rev` check (see
+[Memory](#memory)):
 
 ```typescript
 try {
@@ -459,6 +475,8 @@ for (const layerId of state.layerOrder) {
 
 - **`sequential`** layers loop on a clock shared by all viewers, so everyone sees the same frame.
 - **`roll`** layers show the frame selected by the room's last dice roll (`sp.roll`, `state.roll`).
+- **`manual`** layers show the frame selected by the layer's own `playhead` (`frames[Math.floor(playhead * frames.length)]`),
+  the same for everyone.
 - **`random`** layers show every viewer random frames of their own.
 
 For a user-facing explanation of layers and animation frames, see
@@ -509,13 +527,14 @@ The object fields (`objectType`, `rgba`, `lineWidth`, `points`) are the same as 
 [state](#state-management). People's lines are converted to this format for reading, though, and a line drawn at extreme
 zoom may need more precision than plain floats have.
 
-| Action            | Does                                                                         |
-|-------------------|------------------------------------------------------------------------------|
-| `sp.putObject`    | Draws an object, or replaces your object with the same `localId`             |
-| `sp.removeObject` | Removes your object                                                          |
-| `sp.putLayer`     | Creates your layer, or replaces its frames if it already exists              |
-| `sp.removeLayer`  | Removes your layer, with its frames and everything drawn on them             |
-| `sp.checkSession` | Cancels the request's drawing if the canvas was cleared since you read it    |
+| Action            | Does                                                                            |
+|-------------------|---------------------------------------------------------------------------------|
+| `sp.putObject`    | Draws an object, or replaces your object with the same `localId`                |
+| `sp.removeObject` | Removes your object                                                             |
+| `sp.putLayer`     | Creates your layer, or replaces its frames if it already exists                 |
+| `sp.removeLayer`  | Removes your layer, with its frames and everything drawn on them                |
+| `sp.setPlayhead`  | Changes which frame a `manual` layer shows                                      |
+| `sp.checkSession` | Cancels the request's `sp.*` actions if the canvas was cleared since you read it |
 
 ### Local IDs only
 
@@ -592,14 +611,14 @@ all-or-nothing, though:
 - **A full canvas refuses new objects**, as it does people's. It is checked once, before your request, so a request
   that starts on a canvas that isn't full is drawn whole, even past the limit. On a full one, only replacements are.
 - **Chat actions are separate.** The chat is another app, so a request's chat actions are applied after its drawing,
-  whatever happened to it.
+  whatever happened to it (unless a [memory](#memory) concurrency check rejects the whole answer or request).
 - **A large drawing may build up.** It reaches viewers in parts of up to about 256 KB, so a viewer can briefly see a
   part of it.
 
 Between requests, the canvas may be cleared. A request is applied to whatever drawing the room is on when it arrives,
 so a bot that read the state and drew a moment later may draw into a fresh canvas. To prevent that, you can start
-the drawing with `sp.checkSession`: if the room is no longer on the session you read, the request's whole drawing
-is silently canceled.
+the request with `sp.checkSession`: if the room is no longer on the session you read, all of the request's `sp.*`
+actions are silently canceled.
 
 ```typescript
 const state = await bot.getScratchpadState("main");
@@ -609,7 +628,8 @@ await bot.sendActions("main", [
 ]);
 ```
 
-`sp.checkSession` must come before the other `sp.*` actions of the request, and it doesn't affect chat actions.
+`sp.checkSession` must come before the other `sp.*` actions of the request, and it doesn't affect chat actions. Answers
+to triggers that write [memory](#memory) check the session automatically.
 
 ### Layers and frames
 
@@ -637,21 +657,47 @@ await bot.sendActions("main", [
   giving it a frame of another layer skips the whole `sp.putLayer` (`sendActions` catches it within one request).
   Once a frame is removed, with its layer or left out of the program, its ID is free again.
 
-A layer plays its frames in `animationMode`: `sequential` (by default), `random`, or `roll`, which shows the frame of
-the room's last dice roll, as in the UI.
+A layer plays its frames in `animationMode`: `sequential` (by default), `random`, `roll` (the frame of the room's last
+dice roll, as in the UI), or `manual`.
+
+A **`manual`** layer displays a single frame picked by its own `playhead` (`frames[Math.floor(playhead * frames.length)]`),
+shown identically to all viewers. Only the layer's owner can change its playhead:
+
+- **`playhead` on `sp.putLayer`** (optional, in `[0, 1)`): sets which frame a `manual` layer shows. Without it, a new
+  layer starts on its first frame and an existing one keeps its playhead.
+- **`sp.setPlayhead`**: switches the frame of a `manual` layer without replacing its frame program. Name the layer with
+  exactly one of `layerLocalId` (your own) or `layerId` (global), and pick the frame with exactly one of:
+    - `frameLocalId`: one of your bot's own frames on that layer.
+    - `playhead`: a number in `[0, 1)`. `Math.random()` picks a random frame without knowing how many there are, and the
+      position survives frames being added or removed.
+
+```typescript
+// Create a manual layer with 6 die faces, then flip it to a random face later.
+[
+    {type: "sp.putLayer", localId: 1, frameLocalIds: [1, 2, 3, 4, 5, 6], animationMode: "manual"},
+    // ...draw the 6 faces on frames 1..6...
+];
+
+// Later, show frame 4 directly, or pick one at random:
+[{type: "sp.setPlayhead", layerLocalId: 1, frameLocalId: 4}];
+[{type: "sp.setPlayhead", layerLocalId: 1, playhead: Math.random()}];
+```
+
+As with other drawing actions, `sp.setPlayhead` does nothing if the layer or frame is not there. In the state,
+`sp.layer` contains `playhead` for `manual` layers, and `ScratchpadState.visibleFrameId` reads it.
 
 `position` places a new layer: at the `top` (by default) or the `bottom` of all layers, or `above` or `below` another
 one, by its local ID if it's your own (`{at: "above", layerLocalId: 1}`) or by its global ID if not
 (`{at: "below", layerId: FOREGROUND_LAYER_ID}`).
 Next to a layer that is no longer there, the layer goes on top.
 
-Putting a layer that already exists replaces only its frame program, and its `animationMode` if given:
+Putting a layer that already exists replaces only its frame program, and its `animationMode` and `playhead` if given:
 
 - **It keeps its place.** `position` only places a new layer, so updates and retries never move it. Layers can't be
   reordered, by bots or people.
 
 Each frame lasts `sessionMeta.animationTickMs` (see [Concepts: Layers vs. Frames](#concepts-layers-vs-frames)), which is
-currently fixed to 125 ms unless it's an old gallery drawing. Read more about how frames and layers loop 
+currently fixed to 125 ms unless it's an old gallery drawing. Read more about how frames and layers loop
 in the [animation guide](https://scribble.pub/docs/animations).
 
 ### Finding your drawing again
@@ -659,7 +705,7 @@ in the [animation guide](https://scribble.pub/docs/animations).
 In the [state](#state-management), your bot's own layers and objects contain the local IDs it gave them: `localId` on
 `sp.layer` and `sp.object`. `frames` stays the program of global frame IDs, as for any layer, and `frameIdsByLocalId`
 maps your frame IDs to them. `ScratchpadState` indexes all of them (`ownLayers`, `ownFrames`, `ownObjects`), so a bot
-that restarted with no memory can tell what it has already drawn:
+that restarted with no local storage can tell what it has already drawn:
 
 ```typescript
 const state = await bot.getScratchpadState("main");
@@ -691,6 +737,150 @@ Other bots' local IDs are never shown.
 - A request or hook response has at most `MAX_ACTIONS` (5000) actions and `MAX_PAYLOAD_BYTES` (4 MB) of JSON. The
   SDK checks both before sending; the platform rejects a larger request with `400` or `413`. Split a larger drawing
   into several requests.
+
+## Memory
+
+`sp.setMemory` replaces what your bot remembers about the current canvas: any JSON value, up to `MAX_MEMORY_BYTES`
+(8 KiB, measured without spaces), private to your bot. Pass `memory: null` to drop it.
+
+Every trigger from the room brings your memory back in `trigger.spMemory` (absent on a fresh or cleared canvas), so
+many bots need no storage of their own:
+
+```typescript
+type PollMemory = {votes: Record<string, string>};
+
+bot.on("chat.addressed", (trigger) => {
+    const prev = (trigger.spMemory as PollMemory | undefined) ?? {votes: {}};
+    const votes = {...prev.votes, [trigger.userId]: trigger.text};
+    return [
+        {type: "sp.setMemory", memory: {votes}},
+        {type: "chat.addMessage", text: `Total votes: ${Object.keys(votes).length}`},
+    ];
+});
+```
+
+### Optimistic concurrency
+
+- **In hook answers:** Answer as if your bot was the only one acting. An answer that writes memory applies only if the
+  memory is still the version the trigger brought, on the same canvas (`spSession`). Otherwise, **none** of the answer
+  is applied — chat messages included — and the trigger comes again with the new memory, up to three attempts
+  (`triggerId` stays the same and `attempt` goes up). Two votes cast at the same time are both counted, without your bot
+  doing anything about it. Answers that don't write memory apply unconditionally, as before.
+- **On standalone requests:** When calling `sendActions` (or `POST /api/v0/room/{room}/actions`), include the `rev` read
+  from `state.memoryRev` to get the same check. If the memory has changed since that revision, none of the actions in
+  the request are applied and the API returns `409 Conflict` with the current `spSession`, `spMemory`, and `rev`
+  (`sendActions` throws a `ScribblePubApiError` with `status === 409`). Omit `rev` to overwrite unconditionally.
+  Because revisions start over on a new drawing session, pair `rev` with `sp.checkSession` on standalone requests. Hook
+  answers don't need either.
+
+```typescript
+const state = await bot.getScratchpadState("main");
+await bot.sendActions("main", [
+    {type: "sp.checkSession", session: state.sessionMeta!.currentSession},
+    {type: "sp.setMemory", memory: nextMemory(state.memory), rev: state.memoryRev},
+]);
+```
+
+### Reading memory and session lifecycle
+
+- **Reading from the state:** Fetching the scratchpad state (`bot.getScratchpadState` /
+  `GET /api/v0/room/{room}/scratchpad/state`) includes your bot's own memory as an `sp.memory` message (`memory`,
+  omitted if dropped, and `rev`, incremented on every change) once your bot has written memory in that session.
+  `ScratchpadState` exposes them as `state.memory` and `state.memoryRev` (`0` if nothing has been written yet), and
+  resets both when a new session starts. Other bots' memories are never exposed.
+- **Scoped to the drawing session:** Clearing the canvas drops your memory, and restoring a drawing from the gallery
+  brings back the memory it was saved with (see [`sp.resync`](#canvas-replacements-spresync)).
+
+## Menus
+
+`sp.setMenu` replaces your bot's interactive canvas menu with up to `MAX_MENU_BUTTONS` (20) buttons; an empty list
+removes it. People open the menu from your bot's entry in the drawing's participant list.
+
+Build the menu from your bot's memory and send it whole each time. It is applied together with the rest of the answer or
+request.
+
+```typescript
+type GameMemory = {turn: number};
+
+function menuFor(memory: GameMemory | undefined) {
+    if (!memory) {
+        return [{id: "start", label: "Start game", desc: "Roll a die onto the canvas"}];
+    }
+    return [
+        {
+            id: "roll",
+            label: `Roll (turn ${memory.turn})`,
+            desc: "Roll the die for this turn",
+            payload: {turn: memory.turn},
+        },
+    ];
+}
+
+bot.on("button.pressed", (trigger) => {
+    const memory = trigger.spMemory as GameMemory | undefined;
+    if (trigger.buttonId === "start") {
+        const next = {turn: 1};
+        return [
+            {type: "sp.setMemory", memory: next},
+            {type: "sp.setMenu", buttons: menuFor(next)},
+        ];
+    }
+    if (trigger.buttonId === "roll") {
+        const payload = trigger.payload as {turn?: number} | undefined;
+        // Ignore clicks from an earlier turn that arrived after the button changed.
+        if (!memory || payload?.turn !== memory.turn) return;
+
+        const next = {turn: memory.turn + 1};
+        return [
+            {type: "sp.setPlayhead", layerLocalId: 1, playhead: Math.random()},
+            {type: "sp.setMemory", memory: next},
+            {type: "sp.setMenu", buttons: menuFor(next)},
+        ];
+    }
+});
+```
+
+### Buttons
+
+Each `MenuButton` has:
+
+- **`id`**: unique in the menu — 1 to 32 letters, digits, `-`, `_`, or `.`.
+- **`label`**: the text on the button — a single non-blank line, at most 40 characters.
+- **`desc`** (optional): a longer description shown on hover — a single line, at most 100 characters.
+- **`payload`** (optional): any JSON, up to `MAX_MENU_PAYLOAD_BYTES` (1 KiB). It travels sealed with the button, so
+  people can't read or modify it, and comes back in `button.pressed`.
+
+### Button presses and stale clicks
+
+When someone clicks a button in your menu, your bot receives a `button.pressed` trigger with `username`, `userId`,
+`buttonId`, and `payload` (if present), plus the room's `spSession` and `spMemory`.
+
+- **Stale presses:** `payload` is the one attached to the button when the person clicked it, even if your bot has
+  then updated that button. Compare it with `trigger.spMemory` to catch stale presses — for instance, ignoring an "End
+  turn" click whose payload names a turn that is already over.
+- **Removed buttons:** Clicking a button your bot has already removed does nothing.
+
+### Canvas replacements (`sp.resync`)
+
+Like memory, the menu belongs to the drawing session: clearing the canvas removes it, and restoring a drawing from the
+gallery brings back the menu and memory it was saved with.
+
+When the canvas is replaced by another one and your bot had a menu or memory on either of them, the platform sends
+`sp.resync` with `reason`:
+
+- **`cleared`**: an empty canvas.
+- **`restored`**: a gallery drawing, with the menu and memory it was saved with.
+- **`restarted`**: the canvas's own backup after a server restart, possibly a few minutes old.
+
+The context (`spSession` and `spMemory`) is already the new canvas, so rebuild your menu from `trigger.spMemory` the
+same way in all three cases — handling the common clear covers the two rare ones:
+
+```typescript
+bot.on("sp.resync", (trigger) => {
+    const memory = trigger.spMemory as GameMemory | undefined;
+    return [{type: "sp.setMenu", buttons: menuFor(memory)}];
+});
+```
 
 ## The scratchpad preview
 

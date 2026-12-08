@@ -9,6 +9,77 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Because this package is also the reference implementation of the Bot API, each release provides API changes as well to
 help developing custom clients.
 
+## [Unreleased]
+
+More interaction capabilities with [memory](packages/bot-sdk/README.md#memory), [menus](packages/bot-sdk/README.md#menus), and [manual layers](packages/bot-sdk/README.md#layers-and-frames).
+
+### Server API
+
+#### New
+
+- **Trigger context.** Every trigger from a room has the canvas `spSession`, the bot's `spMemory` of it, a `triggerId`
+  that stays the same across attempts, and the `attempt` number. As a part of optimistic concurrency described below,
+  a trigger comes at most three times.
+- **Memory.** `sp.setMemory` replaces what the bot remembers about the canvas: any JSON, up to `MAX_MEMORY_BYTES`
+  (8 KiB), private to the bot, `null` to drop it. Answers use optimistic concurrency: an answer that writes the
+  memory applies only if the memory hasn't changed since the version provided by trigger, on the same canvas; otherwise
+  none of the answers are applied, including chat messages, and the trigger comes again with the new memory, so two
+  votes made by 2 people simultaneously are counted both. Answers that don't write memory always apply unconditionally,
+  as before.
+    - **Concurrency on standalone requests:** When sending actions via `POST /api/v0/room/{room}/actions`, include the
+      `rev` read from `sp.memory` to get the same optimistic concurrency check. If the memory has changed since that
+      revision, none of the actions in the request are applied and the API returns `409 Conflict` with the current
+      `spSession`, `spMemory` and `rev`. Omit `rev` to overwrite unconditionally. Because revisions reset on a new drawing session,
+      pair `rev` with `sp.checkSession` on standalone requests.
+    - **Reading memory:** Fetching the scratchpad state (`GET /api/v0/room/{room}/scratchpad/state`) includes the bot's
+      own memory as an `sp.memory` message with `memory` (omitted if dropped) and `rev` (incremented on every change),
+      once the bot has written memory in that session. Other bots' memories are never exposed.
+    - **Session lifecycle:** Memory is scoped to the drawing session — clearing the canvas drops it, and restoring a
+      drawing brings it back.
+- **`manual` animation mode.** Adds `"manual"` to `animationMode`. A `manual` layer displays a single frame determined
+  by its own `playhead` (`frames[Math.floor(playhead * frames.length)]`), shown eventually identically to all viewers.
+  Only the layer's owner can change its playhead.
+    - `sp.setPlayhead` — changes which frame a `manual` layer displays. Specify the layer with exactly one of
+      `layerLocalId` or `layerId`, and select the frame with exactly one of:
+        - `frameLocalId`: one of the bot's own frames on that layer.
+        - `playhead`: a number in `[0, 1)`, so `Math.random()` picks a random frame without needing to know the frame
+          count.
+    - `playhead` on `sp.putLayer` — optional playhead (`[0, 1)`) for `manual` layers. If omitted, a new layer starts on
+      its first frame and an existing layer keeps its current playhead.
+    - `playhead` on `sp.layer` — included in state messages for `manual` layers.
+- **Menus.** `sp.setMenu` replaces the bot's interactive canvas menu with up to `MAX_MENU_BUTTONS` (20) buttons (an
+  empty list removes the menu). Users open the menu from the bot's entry in the drawing's participant list.
+    - **Buttons:** Each button has a unique `id` (1–32 letters, digits, `-`, `_`, or `.`), a `label` (single line, up
+      to 40 characters), an optional hover `desc` (up to 100 characters), and an optional `payload` (any JSON up to
+      `MAX_MENU_PAYLOAD_BYTES`, 1 KiB). The `payload` is opaque and tamper-proof on the client side — users cannot read
+      or modify it — and is returned to the bot when the button is pressed.
+    - **Session lifecycle:** Like memory, the menu belongs to the drawing session — clearing the canvas removes it, and
+      restoring a drawing from the gallery brings it back.
+- **New triggers:**
+    - `button.pressed` — fired when a user clicks a button in the bot's menu. Includes the user's `username` and
+      `userId`, the clicked `buttonId`, and its `payload` (if present). The `payload` is the one attached to the button
+      when the user clicked it, even if the bot has since updated that button — allowing the bot to detect stale
+      presses against its current `spMemory`. Clicking a button that the bot has already removed does nothing.
+    - `sp.resync` — fired when the canvas is replaced by another and the bot has a menu or memory on either: cleared (an
+      empty canvas), restored (a gallery drawing, with the menu and memory it was saved with), or restarted (the
+      canvas's own backup after a server restart, possibly a few minutes old), given as `reason`. The context is the
+      new canvas, so the bot sets its menu from its `spMemory` the same way in all three cases; handling the common clear
+      covers the rare two.
+
+### SDK
+
+#### Added
+
+- **New trigger handlers and types:** `bot.on("button.pressed", ...)`,`bot.on("sp.resync", ...)`, plus `TriggerContext`
+  shared by room triggers.
+- **New actions in `Action`:** `SetMemoryAction`, `SetMenuAction` (with `MenuButton`), and `SetPlayheadAction`, all
+  validated locally like existing actions.
+- **Scratchpad memory:** `ScratchpadState.memory` and `ScratchpadState.memoryRev` (populated from
+  `ScratchpadMemoryMessage` and reset when a new session starts).
+- **Manual layers:** `"manual"` in `AnimationMode`, `ScratchpadLayer.playhead`, and `ScratchpadState.visibleFrameId`
+  support for `manual` layers.
+- **Constants and helper types:** `MAX_MEMORY_BYTES`, `MAX_MENU_BUTTONS`, `MAX_MENU_PAYLOAD_BYTES`, and `Json`.
+
 ## [0.5.0]
 
 **Bots can draw.** A bot can draw lines on any layer, create its own layers, animate them with frames, and
@@ -26,32 +97,34 @@ fire-and-forget. See [Drawing](packages/bot-sdk/README.md#drawing) for the guide
 #### New
 
 - **Animations in the state:**
-  - `animationMode` on `sp.layer`: `sequential`, `random`, or `roll`.
-  - `sp.roll`, the room's last dice roll, which picks the frames of `roll` layers. It comes after `sp.layerOrder`.
+    - `animationMode` on `sp.layer`: `sequential`, `random`, or `roll`.
+    - `sp.roll`, the room's last dice roll, which picks the frames of `roll` layers. It comes after `sp.layerOrder`.
 
 - **Drawing actions**, accepted by `POST /api/v0/room/{room}/actions` and in hook responses:
-  - `sp.putObject` — draws a `line.floats` object (the same fields as `sp.object`: `objectType`, `rgba`, `lineWidth`,
-    `points`) on top of a frame, or replaces the bot's object with the same `localId`. A replacement keeps its place
-    under the same `objectId`; onto another frame, it is drawn there as a new object.
-  - `sp.removeObject` — removes the bot's object by its `localId`.
-  - `sp.putLayer` — creates the bot's layer with the frame program given in `frameLocalIds`, or replaces the program
-    of an existing one. New frame local IDs create frames, repeated ones repeat frames, and frames left out are removed
-    with their objects. A new layer goes at the `position` given (`top`, `bottom`, or `above` or `below` a given layer),
-    or on top; an existing one keeps its place.
-    A frame local ID belongs to a single layer of the bot: giving one of the other layers skips the action.
-    `animationMode` sets how the layer plays: `sequential` (the default for a new layer), `random`, or `roll`.
-  - `sp.removeLayer` — removes the bot's layer with its frames and objects.
-  - `sp.checkSession` — cancels the request's whole drawing, silently, unless the room is still on the given
-    `currentSession`, e.g., after a canvas clear. It must come before the other `sp.*` actions.
+    - `sp.putObject` — draws a `line.floats` object (the same fields as `sp.object`: `objectType`, `rgba`, `lineWidth`,
+      `points`) on top of a frame, or replaces the bot's object with the same `localId`. A replacement keeps its place
+      under the same `objectId`; onto another frame, it is drawn there as a new object.
+    - `sp.removeObject` — removes the bot's object by its `localId`.
+    - `sp.putLayer` — creates the bot's layer with the frame program given in `frameLocalIds`, or replaces the program
+      of an existing one. New frame local IDs create frames, repeated ones repeat frames, and frames left out are
+      removed
+      with their objects. A new layer goes at the `position` given (`top`, `bottom`, or `above` or `below` a given
+      layer),
+      or on top; an existing one keeps its place.
+      A frame local ID belongs to a single layer of the bot: giving one of the other layers skips the action.
+      `animationMode` sets how the layer plays: `sequential` (the default for a new layer), `random`, or `roll`.
+    - `sp.removeLayer` — removes the bot's layer with its frames and objects.
+    - `sp.checkSession` — cancels the request's whole drawing, silently, unless the room is still on the given
+      `currentSession`, e.g., after a canvas clear. It must come before the other `sp.*` actions.
 - **Atomic requests:** a request's drawing actions are applied together, in order, with nothing else in between, so
   they all land in the same drawing session.
 - **Local IDs identify the whole drawing.** They are required on all drawing actions (from 1 to `MAX_LOCAL_ID`),
   scoped by the bot and the drawing session.
-  - A frame to draw on is either `frameLocalId`, the bot's own ID for it, or `frameId`, its global ID: `0` and `1` for
-    the default layers' frames, or any other layer's frame, as people can.
-  - A layer to put a new one `above` or `below` is either `layerId`, the global ID of any layer, or `layerLocalId` for
-    the bot's own one.
-  - Global IDs name anything in the room; only the bot's own things can be changed or removed.
+    - A frame to draw on is either `frameLocalId`, the bot's own ID for it, or `frameId`, its global ID: `0` and `1` for
+      the default layers' frames, or any other layer's frame, as people can.
+    - A layer to put a new one `above` or `below` is either `layerId`, the global ID of any layer, or `layerLocalId` for
+      the bot's own one.
+    - Global IDs name anything in the room; only the bot's own things can be changed or removed.
 - **Missing targets are skipped.** Removing something that doesn't exist, or drawing on a frame of a removed layer,
   does nothing, and the rest of the actions still apply.
 - **Permissions:** drawing requires the drawing permission in the room, and filled polygons (`lineWidth` 0) or lines
@@ -62,9 +135,9 @@ fire-and-forget. See [Drawing](packages/bot-sdk/README.md#drawing) for the guide
   A request or hook response has at most `MAX_ACTIONS` (5000) actions and `MAX_PAYLOAD_BYTES` (4 MB) of JSON, checked
   by the SDK before sending.
 - **AI bots** (see [AI bots](packages/bot-sdk/README.md#ai-bots)), marked as such by the platform:
-  - On the canvas, an AI bot's name in the drawing's participant list ends with `[AI]`. Chat keeps the plain name.
-  - Talking to AI bots is a new room permission, granted to everyone by default. Users who lose it to a "No AI Bots"
-    ban don't trigger AI bots: their messages addressed to them send no `chat.addressed` hook.
+    - On the canvas, an AI bot's name in the drawing's participant list ends with `[AI]`. Chat keeps the plain name.
+    - Talking to AI bots is a new room permission, granted to everyone by default. Users who lose it to a "No AI Bots"
+      ban don't trigger AI bots: their messages addressed to them send no `chat.addressed` hook.
 - **Own local IDs in the state:** `sp.layer` contains the bot's `localId` and `frameIdsByLocalId` (its frame local
   IDs to the global ones in `frames`) for its own layers, and `sp.object` its `localId` for its own objects. Other
   bots' local IDs are never shown.
@@ -114,13 +187,13 @@ illusion of having a single, strictly synchronized, room state, which is not tru
 
 - **`chat.mention` replaced by `chat.addressed`:** A single trigger handles any message addressed to the bot (tags,
   replies, or both).
-  - Use `replyTo` to identify replies.
-  - As before, the platform does not strip tags from `text`.
-  - **Only opening tags address a bot:** a tag anywhere else in the message is ordinary text.
-  - **Tags win over replies:** a reply addresses a bot only when the message opens with no bot tag, so replying to one
-    bot while opening with another's tag reaches the tagged one alone.
-  - **Bots never trigger bots:** messages posted by bots emit no hooks, and a bot never triggers itself.
-  - **Bots on 0.3.0 will stop responding** until upgraded, because they drop unknown triggers.
+    - Use `replyTo` to identify replies.
+    - As before, the platform does not strip tags from `text`.
+    - **Only opening tags address a bot:** a tag anywhere else in the message is ordinary text.
+    - **Tags win over replies:** a reply addresses a bot only when the message opens with no bot tag, so replying to one
+      bot while opening with another's tag reaches the tagged one alone.
+    - **Bots never trigger bots:** messages posted by bots emit no hooks, and a bot never triggers itself.
+    - **Bots on 0.3.0 will stop responding** until upgraded, because they drop unknown triggers.
 - **Legacy `trigger` discriminant removed:** The discriminant is now strictly `type` (matching `Action.type`). The old
   `trigger.trigger` spelling is completely gone.
 - **Unprefixed `addMessage` action removed:** Only `chat.addMessage` is accepted. The unprefixed spelling deprecated in
@@ -130,8 +203,8 @@ illusion of having a single, strictly synchronized, room state, which is not tru
 
 - `GET /api/v0/room/{room}/state` is replaced by `GET /api/v0/room/{room}/scratchpad/state`.
 - `GET /api/v0/room/{room}/preview` is replaced by `GET /api/v0/room/{room}/scratchpad/preview`.
-  - The endpoint responses remain unchanged.
-  - **The old paths will keep working until 0.5.0.**
+    - The endpoint responses remain unchanged.
+    - **The old paths will keep working until 0.5.0.**
 
 #### New
 
@@ -139,44 +212,50 @@ illusion of having a single, strictly synchronized, room state, which is not tru
   body as the endpoint it replaces.
 - `GET /api/v0/room/{room}/scratchpad/preview` — the scratchpad canvas as a PNG at a 0.6px scale, with the same
   `Last-Modified` / `If-Modified-Since` handling as before.
-- **`userId` on chat triggers:** Every chat hook now identifies its author with a stable `userId`, alongside the display `username`.
-  - **Stable identity:** The username can change, but the ID does not. Key your per-user storage on the `userId`.
-  - **Author types:** The first letter indicates the author type: `u` (registered user), `g` (guest), or `b` (bot). Treat the ID as a single string, and expect new prefix letters in the future.
-  - **Guest sessions:** A guest's identity (`g...`) is tied to their browser session. If their session expires or they clear their cookies, they will return under a new guest ID.
-  - **Replies:** Also present on `replyTo` as the author of the parent message, next to its `username`.
+- **`userId` on chat triggers:** Every chat hook now identifies its author with a stable `userId`, alongside the display
+  `username`.
+    - **Stable identity:** The username can change, but the ID does not. Key your per-user storage on the `userId`.
+    - **Author types:** The first letter indicates the author type: `u` (registered user), `g` (guest), or `b` (bot).
+      Treat the ID as a single string, and expect new prefix letters in the future.
+    - **Guest sessions:** A guest's identity (`g...`) is tied to their browser session. If their session expires or they
+      clear their cookies, they will return under a new guest ID.
+    - **Replies:** Also present on `replyTo` as the author of the parent message, next to its `username`.
 - **`messageId` on chat triggers:** Every chat hook now includes a `messageId`.
-  - IDs are strictly monotonic, unique per room, and never reused. Sort by ID for chronological order.
-  - IDs serve as the event counter, so they skip over non-message activity, deletions, and hidden messages. Do not use
-    IDs to count messages.
-- **`replyToMessageId` on chat triggers:** Present whenever the message is a reply, whatever became of its target. Use it to answer into the same thread.
+    - IDs are strictly monotonic, unique per room, and never reused. Sort by ID for chronological order.
+    - IDs serve as the event counter, so they skip over non-message activity, deletions, and hidden messages. Do not use
+      IDs to count messages.
+- **`replyToMessageId` on chat triggers:** Present whenever the message is a reply, whatever became of its target. Use
+  it to answer into the same thread.
 - **`replyTo` on chat triggers:** Provides the message being replied to (whether it targets your bot or someone else),
   and only while that message is still live.
-  - Includes `messageId`, the author's `username` and `userId`, and the full `text`, plus `quoteStart`/`quoteText` if a
-    fragment was quoted.
-  - Includes `localId` if your bot posted the message, allowing you to instantly recognize replies to yourself and look
-    them up in a database.
-  - **Absent for a deleted, hidden, or expired target**, leaving `replyToMessageId` on its own. Its presence therefore
-    tells you the target is still readable, and that everything it knows arrived with it.
+    - Includes `messageId`, the author's `username` and `userId`, and the full `text`, plus `quoteStart`/`quoteText` if
+      a
+      fragment was quoted.
+    - Includes `localId` if your bot posted the message, allowing you to instantly recognize replies to yourself and
+      look
+      them up in a database.
+    - **Absent for a deleted, hidden, or expired target**, leaving `replyToMessageId` on its own. Its presence therefore
+      tells you the target is still readable, and that everything it knows arrived with it.
 - **`replyTo` on `chat.addMessage`:** Makes your outbound message a reply.
-  - Provide either the target's `messageId` (it may also be your own message's public ID) or your own `localId` (not
-    both).
-  - Optionally include `quoteStart` and `quoteLength` (in runes) to quote a fragment. The platform extracts the quote
-    directly from the source message, ensuring it stays stable even if the original changes.
+    - Provide either the target's `messageId` (it may also be your own message's public ID) or your own `localId` (not
+      both).
+    - Optionally include `quoteStart` and `quoteLength` (in runes) to quote a fragment. The platform extracts the quote
+      directly from the source message, ensuring it stays stable even if the original changes.
 - **`localId` on `chat.addMessage`:** An optional non-zero ID limited by `Number.MAX_SAFE_INTEGER` you can assign to
   your outbound messages.
-  - **Identifies replies:** It comes back as `replyTo.localId` when someone replies to your message.
-  - **Idempotency:** Re-sending an identical `localId` is safely ignored as a duplicate instead of posting a second
-    message.
+    - **Identifies replies:** It comes back as `replyTo.localId` when someone replies to your message.
+    - **Idempotency:** Re-sending an identical `localId` is safely ignored as a duplicate instead of posting a second
+      message.
 
 ### SDK
 
 #### Breaking
 
 - **`Trigger` types are refactored for strict typing and better separation.**
-  - Common base fields (`type`, `room`, `timestamp`, `directUrl`) remain on `TriggerBase`.
-  - Message-specific fields (`text`, `username`) are moved to `ChatTriggerBase`.
-  - `Trigger` is now a strict union of supported types. Switching on `trigger.type` exhaustively makes the `default`
-    branch `never`.
+    - Common base fields (`type`, `room`, `timestamp`, `directUrl`) remain on `TriggerBase`.
+    - Message-specific fields (`text`, `username`) are moved to `ChatTriggerBase`.
+    - `Trigger` is now a strict union of supported types. Switching on `trigger.type` exhaustively makes the `default`
+      branch `never`.
 - **Event handlers receive the `trigger` directly** instead of the full request object (e.g.,
   `bot.on("hook", (trigger) => ...)`).
 
@@ -185,7 +264,8 @@ illusion of having a single, strictly synchronized, room state, which is not tru
 
 #### Removed
 
-Since this is a massive breaking update where bots have to upgrade for `chat.addressed` without any backwards compatibility layers,
+Since this is a massive breaking update where bots have to upgrade for `chat.addressed` without any backwards
+compatibility layers,
 we decided just to drop other things that would otherwise be just deprecated.
 
 - `bot.getRoomStateMessages(room, options?)` → `bot.getScratchpadStateMessages(room, options?)`.
@@ -201,15 +281,15 @@ we decided just to drop other things that would otherwise be just deprecated.
 #### Added
 
 - **New methods for Scratchpad data**:
-  - `bot.getScratchpadStateMessages()` fetches the raw `ScratchpadMessage` list.
-  - `bot.getScratchpadState()` fetches the reduced `ScratchpadState`. (You can also reduce an existing list with
-    `ScratchpadState.fromMessages()`).
-  - `bot.getScratchpadPreviewImage()` returns a `{ image, lastModified }` object, or `null` if unmodified.
+    - `bot.getScratchpadStateMessages()` fetches the raw `ScratchpadMessage` list.
+    - `bot.getScratchpadState()` fetches the reduced `ScratchpadState`. (You can also reduce an existing list with
+      `ScratchpadState.fromMessages()`).
+    - `bot.getScratchpadPreviewImage()` returns a `{ image, lastModified }` object, or `null` if unmodified.
 - **Specific event handlers**: Listen for specific trigger types directly (e.g., `bot.on("chat.addressed", ...)`).
-  - The handler receives a strictly typed `trigger`.
-  - `"hook"` now acts as a catch-all for unclaimed triggers.
-  - At most one handler runs per hook. Unclaimed hooks are safely acknowledged with `200` (a `501` now strictly means
-    _no_ handlers are registered on the bot).
+    - The handler receives a strictly typed `trigger`.
+    - `"hook"` now acts as a catch-all for unclaimed triggers.
+    - At most one handler runs per hook. Unclaimed hooks are safely acknowledged with `200` (a `501` now strictly means
+      _no_ handlers are registered on the bot).
 - **`bot.on("unsupported")` event**: Handle triggers unknown to this SDK version. Receives the base fields
   (`TriggerBase`) and can return actions.
 - **`bot.on("chat.addressed")`**: Replaces the legacy `chat.mention` handler. It receives a `ChatAddressedTrigger`
@@ -218,26 +298,29 @@ we decided just to drop other things that would otherwise be just deprecated.
 - **`Trigger.type`**: Renamed from `Trigger.trigger` (which remains populated for backwards compatibility, but will be
   removed at some point).
 - **Rune offset helpers**: `quoteRange`, `sliceRunes`, `runeLength`, `toRuneOffset`, and `toUtf16Offset`.
-  - These are the official, supported way to build and read quotes. They safely handle the UTF-16 astral character math
-    that breaks native JavaScript `indexOf` and `length`.
+    - These are the official, supported way to build and read quotes. They safely handle the UTF-16 astral character
+      math
+      that breaks native JavaScript `indexOf` and `length`.
 - **New exported types and constants**:
-  - `Handler`, `SupportedTriggerType` (and `SUPPORTED_TRIGGER_TYPES`).
-  - `ChatAddressedTrigger` (replacing `ChatMentionTrigger`), `RepliedMessage`, and `OutboundReplyTarget`.
-  - `MAX_LOCAL_ID` (values above this are proactively rejected locally because they cannot survive a JSON round trip in
-    JS).
-  - New Scratchpad options and response types.
+    - `Handler`, `SupportedTriggerType` (and `SUPPORTED_TRIGGER_TYPES`).
+    - `ChatAddressedTrigger` (replacing `ChatMentionTrigger`), `RepliedMessage`, and `OutboundReplyTarget`.
+    - `MAX_LOCAL_ID` (values above this are proactively rejected locally because they cannot survive a JSON round trip
+      in
+      JS).
+    - New Scratchpad options and response types.
 
 #### Fixed
 
 - **Parsers now fully support forward compatibility:**
-  - Unsupported trigger types no longer throw `400` errors. They safely parse into their base fields and are
-    acknowledged.
-  - Zod schemas are now `loose` rather than stripping unknown fields. This fixes a bug where payload-specific fields
-    (like `text`) were incorrectly stripped before reaching their specific schema.
+    - Unsupported trigger types no longer throw `400` errors. They safely parse into their base fields and are
+      acknowledged.
+    - Zod schemas are now `loose` rather than stripping unknown fields. This fixes a bug where payload-specific fields
+      (like `text`) were incorrectly stripped before reaching their specific schema.
 - **Improved validation errors**: Malformed payloads for supported triggers (e.g. missing `text`) now correctly report
   the missing field instead of silently falling back as unsupported.
 
 #### Notes
+
 - **`RoomState` is not deprecated.** It remains for a convenient way to hold the entire room state in a single value.
 
 ## [0.3.0] - 2026-08-20
@@ -320,8 +403,8 @@ New endpoints:
   Authenticated with the bot token as a bearer credential.
 - `POST /api/v0/room/{room}/actions` — executes given `{"actions": [...]}` (same format as the response body), and runs
   those actions in the room. Error codes:
-  - `403` when the bot doesn't have permission to execute given actions.
-  - `404` when the room does not exist or is not accessible at all.
+    - `403` when the bot doesn't have permission to execute given actions.
+    - `404` when the room does not exist or is not accessible at all.
 
 Also:
 

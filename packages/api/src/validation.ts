@@ -5,6 +5,9 @@ import {
     type HookResponse,
     type IncomingTrigger,
     MAX_ACTIONS,
+    MAX_MEMORY_BYTES,
+    MAX_MENU_BUTTONS,
+    MAX_MENU_PAYLOAD_BYTES,
     MAX_PAYLOAD_BYTES,
     type RegisterWebhookPayload,
     type SupportedTriggerType,
@@ -14,6 +17,14 @@ const baseFields = {
     room: z.string(),
     timestamp: z.number(),
     directUrl: z.string(),
+}
+
+// What every trigger from a room contains about the canvas (TriggerContext).
+const contextFields = {
+    spSession: z.number(),
+    spMemory: z.json().optional(),
+    triggerId: z.string(),
+    attempt: z.number().int().min(1),
 }
 
 // `.int()` already refuses anything outside the safe-integer range, which is exactly MAX_LOCAL_ID.
@@ -26,6 +37,7 @@ const localIdField = z
 
 const chatFields = {
     ...baseFields,
+    ...contextFields,
     username: z.string(),
     userId: z.string(),
     messageId: z.number(),
@@ -50,8 +62,27 @@ const ChatAddressedTriggerSchema = z.looseObject({
     replyTo: RepliedMessageSchema.optional(),
 })
 
+const ButtonPressedTriggerSchema = z.looseObject({
+    ...baseFields,
+    ...contextFields,
+    type: z.literal("button.pressed"),
+    username: z.string(),
+    userId: z.string(),
+    buttonId: z.string(),
+    payload: z.json().optional(),
+})
+
+const SpResyncTriggerSchema = z.looseObject({
+    ...baseFields,
+    ...contextFields,
+    type: z.literal("sp.resync"),
+    reason: z.string(),
+})
+
 const triggerSchemasByType: Record<SupportedTriggerType, z.ZodType> = {
     "chat.addressed": ChatAddressedTriggerSchema,
+    "button.pressed": ButtonPressedTriggerSchema,
+    "sp.resync": SpResyncTriggerSchema,
 }
 
 // Parse the common base fields first to avoid throwing 400 errors for unsupported trigger types.
@@ -83,6 +114,14 @@ const HookRequestSchema: z.ZodType<HookRequest> = z.looseObject({
 const RegisterWebhookPayloadSchema: z.ZodType<RegisterWebhookPayload> = z.object({
     url: z.url({ protocol: /^https?$/ }),
 })
+
+// One line of text, counted in characters as people see them.
+function oneLine(maxChars: number) {
+    return z
+        .string()
+        .refine((s) => [...s].length <= maxChars, { message: `at most ${maxChars} characters` })
+        .refine((s) => !/\p{Cc}/u.test(s), { message: "must be a single line" })
+}
 
 const ReplyTargetSchema = z
     .looseObject({
@@ -156,8 +195,9 @@ const PutLayerActionSchema = z.looseObject({
     type: z.literal("sp.putLayer"),
     localId: drawingLocalIdField,
     frameLocalIds: z.array(drawingLocalIdField).min(1).max(256),
-    animationMode: z.enum(["sequential", "random", "roll"]).optional(),
+    animationMode: z.enum(["sequential", "random", "roll", "manual"]).optional(),
     position: LayerPositionSchema.optional(),
+    playhead: z.number().min(0).lt(1).optional(),
 })
 
 const RemoveLayerActionSchema = z.looseObject({
@@ -197,6 +237,72 @@ const RemoveObjectActionSchema = z.looseObject({
     localId: drawingLocalIdField,
 })
 
+const SetPlayheadActionSchema = z
+    .looseObject({
+        type: z.literal("sp.setPlayhead"),
+        layerLocalId: drawingLocalIdField.optional(),
+        layerId: z.number().int().min(0).optional(),
+        frameLocalId: drawingLocalIdField.optional(),
+        playhead: z.number().min(0).lt(1).optional(),
+    })
+    .superRefine((action, ctx) => {
+        if ((action.layerLocalId === undefined) === (action.layerId === undefined)) {
+            ctx.addIssue({
+                code: "custom",
+                path: ["layerLocalId"],
+                message: "give exactly one of layerLocalId or layerId",
+            })
+        }
+        if ((action.frameLocalId === undefined) === (action.playhead === undefined)) {
+            ctx.addIssue({
+                code: "custom",
+                path: ["frameLocalId"],
+                message: "give exactly one of frameLocalId or playhead",
+            })
+        }
+    })
+
+// JSON of at most maxBytes, as the platform measures it: without spaces.
+function jsonOfAtMost(maxBytes: number) {
+    return z
+        .json()
+        .refine((value) => new TextEncoder().encode(JSON.stringify(value)).length <= maxBytes, {
+            message: `at most ${maxBytes} bytes of JSON`,
+        })
+}
+
+const MenuButtonSchema = z.looseObject({
+    id: z.string().regex(/^[A-Za-z0-9._-]{1,32}$/, "1 to 32 letters, digits, '-', '_' or '.'"),
+    label: oneLine(40).refine((s) => s.trim() !== "", { message: "must not be blank" }),
+    desc: oneLine(100).optional(),
+    payload: jsonOfAtMost(MAX_MENU_PAYLOAD_BYTES).optional(),
+})
+
+function checkUniqueIds(buttons: { id: string }[], ctx: z.RefinementCtx): void {
+    const seen = new Set<string>()
+    buttons.forEach((button, i) => {
+        if (seen.has(button.id)) {
+            ctx.addIssue({
+                code: "custom",
+                path: [i, "id"],
+                message: `button ${button.id} is given twice`,
+            })
+        }
+        seen.add(button.id)
+    })
+}
+
+const SetMenuActionSchema = z.looseObject({
+    type: z.literal("sp.setMenu"),
+    buttons: z.array(MenuButtonSchema).max(MAX_MENU_BUTTONS).superRefine(checkUniqueIds),
+})
+
+const SetMemoryActionSchema = z.looseObject({
+    type: z.literal("sp.setMemory"),
+    memory: jsonOfAtMost(MAX_MEMORY_BYTES),
+    rev: z.number().int().min(0).optional(),
+})
+
 const CheckSessionActionSchema = z.looseObject({
     type: z.literal("sp.checkSession"),
     session: z.number().int().positive(),
@@ -209,6 +315,9 @@ const ActionSchema: z.ZodType<Action> = z.discriminatedUnion("type", [
     RemoveLayerActionSchema,
     PutObjectActionSchema,
     RemoveObjectActionSchema,
+    SetPlayheadActionSchema,
+    SetMenuActionSchema,
+    SetMemoryActionSchema,
 ])
 
 // A frame local ID belongs to a single layer of the bot. Within a request, giving it to another layer is caught
