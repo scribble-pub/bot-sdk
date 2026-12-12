@@ -9,6 +9,26 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Because this package is also the reference implementation of the Bot API, each release provides API changes as well to
 help developing custom clients.
 
+## [Unreleased]
+
+### Server API
+
+#### New
+
+- **Restricted layers.** `drawRefs` and `modRefs` on `sp.putLayer` specify who besides the bot may draw on the layer
+  (or move lines onto it) and who may change its frames in the UI, by user IDs as the bot gets them in triggers, at most
+  `MAX_LAYER_REFS` (64) each. Every put sets both: without `drawRefs` (or with `null`), a layer is open to everyone,
+  as before, and `[]` keeps it to the bot alone; without `modRefs`, only the bot changes it. Lines from anyone else on
+  a restricted layer are not accepted.
+  `modRefs` don't allow removing the layer (its last frame) or changing its animation mode.
+
+### SDK
+
+#### Added
+
+- **Restricted layers:** `PutLayerPayload.drawRefs` and `PutLayerPayload.modRefs`, validated locally, and
+  `MAX_LAYER_REFS`.
+
 ## [0.6.0]
 
 More interaction capabilities with [memory](packages/bot-sdk/README.md#memory), [menus](packages/bot-sdk/README.md#menus), and [manual layers](packages/bot-sdk/README.md#layers-and-frames).

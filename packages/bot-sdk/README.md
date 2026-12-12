@@ -691,10 +691,37 @@ one, by its local ID if it's your own (`{at: "above", layerLocalId: 1}`) or by i
 (`{at: "below", layerId: FOREGROUND_LAYER_ID}`).
 Next to a layer that is no longer there, the layer goes on top.
 
-Putting a layer that already exists replaces only its frame program, and its `animationMode` and `playhead` if given:
+Putting a layer that already exists replaces its frame program, its `drawRefs` and `modRefs` (given or not), and its
+`animationMode` and `playhead` if given:
 
 - **It keeps its place.** `position` only places a new layer, so updates and retries never move it. Layers can't be
   reordered, by bots or people.
+
+#### Who may draw and edit
+
+Anyone may draw on your layers, unless you specify those who may (at most `MAX_LAYER_REFS`, 64, user IDs each):
+
+- **`drawRefs`**: who besides your bot may draw on the layer, or move lines onto it. Others see it locked, and their
+  lines there are dropped. When it is left out or `null`, the layer is public; `[]` keeps it to your bot alone.
+- **`modRefs`**: who besides your bot may change its frames in the UI: add, repeat, remove, and reorder them. Not remove
+  the layer (its last frame), change its animation mode, or draw on it unless they're in `drawRefs` too. Left out,
+  only your bot changes it.
+
+Every `sp.putLayer` sets both, so send them again whenever you update a restricted layer. Neither lets in people who
+can't draw in the room at all.
+
+```typescript
+// A layer for the player whose turn it is: they may draw on it and add frames.
+[{type: "sp.putLayer", localId: 1, frameLocalIds: [1], drawRefs: [trigger.userId], modRefs: [trigger.userId]}];
+
+// Next turn: hand it over without touching its frames.
+[{type: "sp.putLayer", localId: 1, frameLocalIds: [1], drawRefs: [next.userId], modRefs: [next.userId]}];
+
+// Game over: the layer is the bot's alone.
+[{type: "sp.putLayer", localId: 1, frameLocalIds: [1], drawRefs: []}];
+```
+
+Frames added by people don't have your frame IDs, so a later `sp.putLayer` that lists only yours removes them.
 
 Each frame lasts `sessionMeta.animationTickMs` (see [Concepts: Layers vs. Frames](#concepts-layers-vs-frames)), which is
 currently fixed to 125 ms unless it's an old gallery drawing. Read more about how frames and layers loop

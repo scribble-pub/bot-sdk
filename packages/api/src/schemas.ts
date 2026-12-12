@@ -37,6 +37,11 @@ export const MAX_MENU_PAYLOAD_BYTES = 1024
 export const MAX_MEMORY_BYTES = 8 * 1024
 
 /**
+ * The most user IDs in a layer's {@link PutLayerPayload.drawRefs} or {@link PutLayerPayload.modRefs}.
+ */
+export const MAX_LAYER_REFS = 64
+
+/**
  * The ID of the default foreground layer, `fg` in the UI. Every drawing session starts with it.
  *
  * People can't change or remove the default layers, so both their IDs are fixed. The IDs of their single frames are
@@ -481,8 +486,9 @@ export type LayerPosition = {
 /**
  * Creates your bot's layer or replaces the frames of the one it already has under the same `localId`.
  *
- * Putting a layer that already exists replaces only its {@link PutLayerPayload.frameLocalIds} (and
- * {@link PutLayerPayload.animationMode}, if given):
+ * Putting a layer that already exists replaces its {@link PutLayerPayload.frameLocalIds}, its
+ * {@link PutLayerPayload.drawRefs} and {@link PutLayerPayload.modRefs} (given or not), and its
+ * {@link PutLayerPayload.animationMode} and {@link PutLayerPayload.playhead} if given:
  *
  * - **It keeps its place.** {@link PutLayerPayload.position} only places a new layer, so an update or a retry never
  *   moves it. Layers can't be reordered, by bots or people.
@@ -530,6 +536,32 @@ export type PutLayerPayload = {
      * shows its first frame, and an existing one keeps its playhead.
      */
     playhead?: number | undefined
+
+    /**
+     * Who besides your bot may draw on the layer, or move lines onto it, by their user IDs as your bot gets them
+     * in e.g., {@link ChatTriggerBase.userId}.
+     *
+     * - **Without it (or `null`), the layer is public** for drawing.
+     * - **`[]` keeps it to your bot**: nobody else may draw on it.
+     * - **Every put sets it.** Send it again with each update of a restricted layer, or the layer becomes public.
+     * - **Others see the layer locked.** Their lines on it, and the lines they move there, are dropped.
+     * - **It doesn't let anyone in.** People still need to be able to draw in the room.
+     *
+     * At most {@link MAX_LAYER_REFS} IDs.
+     */
+    drawRefs?: string[] | null | undefined
+
+    /**
+     * Who besides your bot may change the layer's frames in the UI: add, repeat, remove, and reorder them. Not remove
+     * the layer, which is removing its last frame, nor change its animation mode or draw on it (see
+     * {@link PutLayerPayload.drawRefs}). User IDs as in `drawRefs`. Without it (or `null`, or `[]`), only your bot
+     * changes the layer; like `drawRefs`, every put sets it.
+     *
+     * Their edits don't use your frame IDs: a frame they add don't have it, and a later put without it removes it.
+     *
+     * At most {@link MAX_LAYER_REFS} IDs.
+     */
+    modRefs?: string[] | null | undefined
 }
 
 /**

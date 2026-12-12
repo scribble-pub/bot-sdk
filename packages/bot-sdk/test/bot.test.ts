@@ -830,6 +830,8 @@ describe("sendActions", () => {
                 localId: 1,
                 frameLocalIds: [1, 2, 1],
                 position: { at: "below", layerId: FOREGROUND_LAYER_ID },
+                drawRefs: ["uaHxHCOMXo", "gAbCdEfGhI"],
+                modRefs: [],
             },
             {
                 type: "sp.putObject",

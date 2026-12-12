@@ -5,6 +5,7 @@ import {
     type HookResponse,
     type IncomingTrigger,
     MAX_ACTIONS,
+    MAX_LAYER_REFS,
     MAX_MEMORY_BYTES,
     MAX_MENU_BUTTONS,
     MAX_MENU_PAYLOAD_BYTES,
@@ -198,6 +199,8 @@ const PutLayerActionSchema = z.looseObject({
     animationMode: z.enum(["sequential", "random", "roll", "manual"]).optional(),
     position: LayerPositionSchema.optional(),
     playhead: z.number().min(0).lt(1).optional(),
+    drawRefs: z.array(z.string().min(1).max(64)).max(MAX_LAYER_REFS).nullish(),
+    modRefs: z.array(z.string().min(1).max(64)).max(MAX_LAYER_REFS).nullish(),
 })
 
 const RemoveLayerActionSchema = z.looseObject({
