@@ -12,6 +12,7 @@ import ScribblePubBot, {
     BACKGROUND_FRAME_ID,
     FOREGROUND_LAYER_ID,
     MAX_ACTIONS,
+    MAX_CHAT_BUTTONS,
     MAX_LOCAL_ID,
     ScribblePubApiError,
     ScribblePubValidationError,
@@ -500,6 +501,7 @@ describe("menus", () => {
                 userId: "uK3n9Qw2zL",
                 buttonId: "roll",
                 payload: { die: 7 },
+                source: { participantMenu: {} },
                 spSession: 1764590000,
                 spMemory: { dice: [7] },
                 triggerId: "t9f3Kq0Lz2mA",
@@ -512,6 +514,98 @@ describe("menus", () => {
         expect(res.status).toBe(200)
         expect(pressed).toHaveBeenCalledWith(payload.trigger)
         expect((await res.json()).actions).toHaveLength(3)
+    })
+
+    it("delivers a chat button press and answers with chat buttons", async () => {
+        const bot = new ScribblePubBot({ token: TOKEN })
+        const pressed = vi.fn()
+        bot.on("button.pressed", (trigger) => {
+            pressed(trigger)
+            return [
+                { type: "chat.setButtons", localId: 5, buttons: [] },
+                {
+                    type: "chat.addMessage",
+                    text: "Your word: banana",
+                    localId: 6,
+                    visibleTo: [trigger.userId],
+                    buttons: [{ id: "skip", label: "Skip", payload: { round: 3 } }],
+                },
+            ]
+        })
+        const payload = {
+            trigger: {
+                type: "button.pressed",
+                room: "main",
+                timestamp: 1779999999,
+                directUrl: "https://eu.scribble.pub",
+                username: "TheBestArtist",
+                userId: "gK3n9Qw2zL",
+                buttonId: "join",
+                source: { chatMsg: { messageId: 812, localId: 5 } },
+                spSession: 1764590000,
+                triggerId: "t9f3Kq0Lz2mA",
+                attempt: 1,
+            },
+        }
+
+        const res = await postHook(bot, JSON.stringify(payload))
+
+        expect(res.status).toBe(200)
+        expect(pressed).toHaveBeenCalledWith(payload.trigger)
+        expect((await res.json()).actions).toHaveLength(2)
+    })
+
+    it.each([
+        [
+            "too many chat buttons",
+            {
+                type: "chat.addMessage",
+                text: "x",
+                buttons: Array.from({ length: MAX_CHAT_BUTTONS + 1 }, (_, i) => ({
+                    id: `b${i}`,
+                    label: "B",
+                })),
+            },
+        ],
+        [
+            "a repeated chat button",
+            {
+                type: "chat.setButtons",
+                localId: 1,
+                buttons: [
+                    { id: "a", label: "A" },
+                    { id: "a", label: "B" },
+                ],
+            },
+        ],
+        ["no one in visibleTo", { type: "chat.addMessage", text: "x", visibleTo: [] }],
+        [
+            "a malformed user ID",
+            { type: "chat.addMessage", text: "x", visibleTo: ["g1),hasPermission(x"] },
+        ],
+        ["chat.setButtons without localId", { type: "chat.setButtons", buttons: [] }],
+    ])("refuses %s", async (_, action) => {
+        const bot = new ScribblePubBot({ token: TOKEN })
+        bot.on("button.pressed", () => [action as Action])
+        const res = await postHook(
+            bot,
+            JSON.stringify({
+                trigger: {
+                    type: "button.pressed",
+                    room: "main",
+                    timestamp: 1779999999,
+                    directUrl: "https://eu.scribble.pub",
+                    username: "a",
+                    userId: "uK3n9Qw2zL",
+                    buttonId: "join",
+                    source: { participantMenu: {} },
+                    spSession: 1764590000,
+                    triggerId: "t9f3Kq0Lz2mA",
+                    attempt: 1,
+                },
+            }),
+        )
+        expect((await res.json()).error).toBe("handler returned invalid actions")
     })
 
     it('delivers a canvas replacement to the "sp.resync" handler', async () => {

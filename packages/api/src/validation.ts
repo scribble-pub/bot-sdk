@@ -5,6 +5,7 @@ import {
     type HookResponse,
     type IncomingTrigger,
     MAX_ACTIONS,
+    MAX_CHAT_BUTTONS,
     MAX_LAYER_REFS,
     MAX_MEMORY_BYTES,
     MAX_MENU_BUTTONS,
@@ -71,6 +72,12 @@ const ButtonPressedTriggerSchema = z.looseObject({
     userId: z.string(),
     buttonId: z.string(),
     payload: z.json().optional(),
+    source: z.looseObject({
+        participantMenu: z.looseObject({}).optional(),
+        chatMsg: z
+            .looseObject({ messageId: z.number().int(), localId: z.number().int().optional() })
+            .optional(),
+    }),
 })
 
 const SpResyncTriggerSchema = z.looseObject({
@@ -161,6 +168,14 @@ const AddMessageActionSchema = z.looseObject({
     text: z.string(),
     localId: localIdField,
     replyTo: ReplyTargetSchema.optional(),
+    visibleTo: z
+        .array(z.string().regex(/^[A-Za-z0-9]{1,64}$/, "a user ID as the bot gets it"))
+        .min(1)
+        .max(MAX_LAYER_REFS)
+        .optional(),
+    buttons: z.lazy(() =>
+        z.array(ChatButtonSchema).max(MAX_CHAT_BUTTONS).superRefine(checkUniqueIds).optional(),
+    ),
 })
 
 // Unlike in chat, a drawing is identified by its local ID, so it is required and can't be 0.
@@ -295,6 +310,18 @@ function checkUniqueIds(buttons: { id: string }[], ctx: z.RefinementCtx): void {
     })
 }
 
+const ChatButtonSchema = z.looseObject({
+    id: MenuButtonSchema.shape.id,
+    label: MenuButtonSchema.shape.label,
+    payload: MenuButtonSchema.shape.payload,
+})
+
+const SetButtonsActionSchema = z.looseObject({
+    type: z.literal("chat.setButtons"),
+    localId: z.number().int().min(1),
+    buttons: z.array(ChatButtonSchema).max(MAX_CHAT_BUTTONS).superRefine(checkUniqueIds),
+})
+
 const SetMenuActionSchema = z.looseObject({
     type: z.literal("sp.setMenu"),
     buttons: z.array(MenuButtonSchema).max(MAX_MENU_BUTTONS).superRefine(checkUniqueIds),
@@ -313,6 +340,7 @@ const CheckSessionActionSchema = z.looseObject({
 
 const ActionSchema: z.ZodType<Action> = z.discriminatedUnion("type", [
     AddMessageActionSchema,
+    SetButtonsActionSchema,
     CheckSessionActionSchema,
     PutLayerActionSchema,
     RemoveLayerActionSchema,

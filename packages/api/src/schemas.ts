@@ -42,6 +42,11 @@ export const MAX_MEMORY_BYTES = 8 * 1024
 export const MAX_LAYER_REFS = 64
 
 /**
+ * The most buttons a chat message of your bot can have ({@link ChatButton}).
+ */
+export const MAX_CHAT_BUTTONS = 15
+
+/**
  * The ID of the default foreground layer, `fg` in the UI. Every drawing session starts with it.
  *
  * People can't change or remove the default layers, so both their IDs are fixed. The IDs of their single frames are
@@ -296,11 +301,12 @@ export type ChatAddressedTrigger = ChatTriggerBase & {
 }
 
 /**
- * Someone clicked a button of your bot's menu ({@link SetMenuAction}).
+ * Someone clicked a button of your bot: one of its menu ({@link SetMenuAction}) or one on its chat message
+ * ({@link ChatButton}). {@link ButtonPressedTrigger.source} tells which.
  *
- * The button sends back the {@link MenuButton.payload} it had when the person saw it, even if your bot has replaced
- * the button since then. Compare it with {@link TriggerContext.spMemory} to tell what the press means now, e.g. ignore an
- * "End turn" whose payload names a turn that is over.
+ * A menu button sends back the {@link MenuButton.payload} it had when the person saw it, even if your bot has
+ * replaced the button since then. Compare it with {@link TriggerContext.spMemory} to tell what the press means now,
+ * e.g. ignore an "End turn" whose payload names a turn that is over.
  */
 export type ButtonPressedTrigger = TriggerBase &
     TriggerContext & {
@@ -317,15 +323,48 @@ export type ButtonPressedTrigger = TriggerBase &
         userId: string
 
         /**
-         * The {@link MenuButton.id} of the button.
+         * The {@link MenuButton.id} or {@link ChatButton.id} of the button.
          */
         buttonId: string
 
         /**
-         * The {@link MenuButton.payload} of the button as the person saw it. Absent if it had none.
+         * The payload of the button: a menu button's as the person saw it, a chat button's as it is now. Absent if it
+         * had none.
          */
         payload?: Json | undefined
+
+        /**
+         * Where the button was.
+         */
+        source: ButtonSource
     }
+
+/**
+ * Where a pressed button was: exactly one of the fields is set.
+ */
+export type ButtonSource = {
+    /**
+     * In your bot's menu on its entry among the people ({@link SetMenuAction}).
+     */
+    participantMenu?: Record<string, never> | undefined
+
+    /**
+     * On your bot's chat message.
+     */
+    chatMsg?:
+        | {
+              /**
+               * The room-wide ID of the message.
+               */
+              messageId: number
+
+              /**
+               * The {@link AddMessagePayload.localId} your bot gave the message, if any.
+               */
+              localId?: number | undefined
+          }
+        | undefined
+}
 
 /**
  * Time to resync: the canvas was replaced by another one, and your bot had a menu or a memory on either of them. Forget
@@ -453,6 +492,61 @@ export type AddMessagePayload = {
      * Makes this message a reply, optionally quoting part of what it replies to.
      */
     replyTo?: OutboundReplyTarget | undefined
+
+    /**
+     * Who can see the message, by their user IDs as your bot gets them ({@link ChatTriggerBase.userId}): at most
+     * {@link MAX_LAYER_REFS}. They see a badge that it isn't for everyone. Omit it to show the button for everyone;
+     * an empty list isn't accepted.
+     *
+     * A reply to the message is seen only by whoever sees both.
+     */
+    visibleTo?: string[] | undefined
+
+    /**
+     * Buttons under the message, at most {@link MAX_CHAT_BUTTONS}, for everyone who sees it. A press reaches your
+     * bot as a {@link ButtonPressedTrigger}. Give the message a {@link localId} to change them later
+     * ({@link SetButtonsAction}).
+     */
+    buttons?: ChatButton[] | undefined
+}
+
+/**
+ * A button under a chat message of your bot ({@link AddMessagePayload.buttons}).
+ */
+export type ChatButton = {
+    /**
+     * 1 to 32 letters, digits, `-`, `_`, or `.`, unique among the message's buttons.
+     */
+    id: string
+
+    /**
+     * The text on the button, at most 40 characters.
+     */
+    label: string
+
+    /**
+     * What the button is about: any JSON, at most {@link MAX_MENU_PAYLOAD_BYTES} bytes. It stays on the server: a
+     * press brings back the payload the button has then, in {@link ButtonPressedTrigger.payload}.
+     */
+    payload?: Json | undefined
+}
+
+/**
+ * Replaces the buttons of your bot's chat message, e.g. to remove a "Join" whose game has started. An empty list
+ * removes them. A press of a button that is gone doesn't reach your bot.
+ */
+export type SetButtonsAction = {
+    type: "chat.setButtons"
+
+    /**
+     * The {@link AddMessagePayload.localId} of the message.
+     */
+    localId: number
+
+    /**
+     * At most {@link MAX_CHAT_BUTTONS}.
+     */
+    buttons: ChatButton[]
 }
 
 /**
@@ -758,6 +852,7 @@ export type CheckSessionAction = {
  */
 export type Action =
     | AddMessageAction
+    | SetButtonsAction
     | CheckSessionAction
     | PutLayerAction
     | RemoveLayerAction

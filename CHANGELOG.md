@@ -21,6 +21,12 @@ help developing custom clients.
   as before, and `[]` keeps it to the bot alone; without `modRefs`, only the bot changes it. Lines from anyone else on
   a restricted layer are not accepted.
   `modRefs` don't allow removing the layer (its last frame) or changing its animation mode.
+- **Chat buttons.** `buttons` on `chat.addMessage` puts up to `MAX_CHAT_BUTTONS` (15) buttons under the message, and
+  `chat.setButtons` replaces or removes the buttons of the bot's message with that `localId`. A press comes as
+  `button.pressed`, with the button's current `payload`.
+- **Messages for some.** Optional `visibleTo` on `chat.addMessage` whitelists who can see the message, by user IDs as
+  the bot receives them. They see a badge meaning that it's visible only to them.
+- **`source` on `button.pressed`:** where the button was, `{participantMenu: {}}` or `{chatMsg: {messageId, localId}}`.
 
 ### SDK
 
@@ -28,6 +34,12 @@ help developing custom clients.
 
 - **Restricted layers:** `PutLayerPayload.drawRefs` and `PutLayerPayload.modRefs`, validated locally, and
   `MAX_LAYER_REFS`.
+- **Chat buttons:** `AddMessagePayload.buttons`, `AddMessagePayload.visibleTo`, `SetButtonsAction`, `ChatButton`,
+  `ButtonSource`, `ButtonPressedTrigger.source`.
+
+#### Changed
+
+- **`ButtonPressedTrigger.source` is required:** a `button.pressed` from a server without it fails validation.
 
 ## [0.6.0]
 

@@ -880,7 +880,9 @@ Each `MenuButton` has:
 ### Button presses and stale clicks
 
 When someone clicks a button in your menu, your bot receives a `button.pressed` trigger with `username`, `userId`,
-`buttonId`, and `payload` (if present), plus the room's `spSession` and `spMemory`.
+`buttonId`, and `payload` (if present), plus the room's `spSession` and `spMemory`. Its `source` is
+`{participantMenu: {}}`; buttons on chat messages ([below](#chat-buttons-and-messages-for-some)) come with
+`{chatMsg: {messageId, localId}}`.
 
 - **Stale presses:** `payload` is the one attached to the button when the person clicked it, even if your bot has
   then updated that button. Compare it with `trigger.spMemory` to catch stale presses — for instance, ignoring an "End
@@ -908,6 +910,48 @@ bot.on("sp.resync", (trigger) => {
     return [{type: "sp.setMenu", buttons: menuFor(memory)}];
 });
 ```
+
+## Chat buttons and messages for some
+
+A chat message of your bot can have up to `MAX_CHAT_BUTTONS` (15) buttons, and their visibility can be restricted to
+certain users:
+
+```typescript
+bot.on("chat.addressed", (trigger) => [
+    {
+        type: "chat.addMessage",
+        localId: 7,
+        text: "A new round starts. Who's in?",
+        buttons: [{id: "join", label: "Join", payload: {round: 3}}],
+    },
+    {
+        type: "chat.addMessage",
+        text: "Your word is: banana",
+        visibleTo: [trigger.userId],
+    },
+]);
+
+bot.on("button.pressed", (trigger) => {
+    if (trigger.source.chatMsg?.localId === 7 && trigger.buttonId === "join") {
+        // Close the sign-up: the button is gone for everyone.
+        return [{type: "chat.setButtons", localId: 7, buttons: []}];
+    }
+});
+```
+
+- **Buttons** have an `id`, a `label` and an optional `payload`, like [menu buttons](#buttons) without `desc`. Everyone
+  who sees the message sees them.
+- **Pressing a button** triggers `button.pressed` with `source: {chatMsg: {messageId, localId}}`. Unlike menu buttons, a
+  chat button's `payload` stays on the server, so `trigger.payload` always reflects the button's current payload when
+  the press is processed.
+- **Updating or removing buttons:** `chat.setButtons` replaces the buttons on a message identified by its `localId`, and
+  an empty list removes them. Clicks on removed buttons never reach your bot — just be sure to give the message a
+  `localId` when sending it so you can update or clear its buttons later.
+- **`visibleTo`** restricts who can see the message to a list of up to 64 user IDs. Recipients see an indicator that the
+  message isn't visible to everyone, and any reply to it is only visible to users who can see both messages.
+- **Chat outlives the canvas:** Clearing or restoring the canvas (`sp.resync`) leaves your messages and their buttons
+  intact. For a game, the simplest approach is to end it on `sp.resync`: announce it in chat and clear the game's
+  buttons.
 
 ## The scratchpad preview
 
