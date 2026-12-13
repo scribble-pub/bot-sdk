@@ -9,7 +9,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Because this package is also the reference implementation of the Bot API, each release provides API changes as well to
 help developing custom clients.
 
-## [Unreleased]
+## [0.6.0]
 
 More interaction capabilities with [memory](packages/bot-sdk/README.md#memory), [menus](packages/bot-sdk/README.md#menus), and [manual layers](packages/bot-sdk/README.md#layers-and-frames).
 

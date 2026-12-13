@@ -1,6 +1,6 @@
 {
     "name": "@scribble-pub/bot-sdk",
-    "version": "0.5.0",
+    "version": "0.6.0",
     "description": "The official Scribble.pub TypeScript bot SDK.",
     "license": "MIT",
     "repository": {
@@ -23,8 +23,8 @@
         "dist"
     ],
     "devDependencies": {
-        "@hono/node-server": "^2.1.0",
-        "hono": "^4.13.1"
+        "@hono/node-server": "^2.1.7",
+        "hono": "^4.13.18"
     },
     "dependencies": {
         "@scribble-pub/api": "*"
