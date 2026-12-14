@@ -535,6 +535,7 @@ zoom may need more precision than plain floats have.
 | `sp.removeLayer`  | Removes your layer, with its frames and everything drawn on them                |
 | `sp.setPlayhead`  | Changes which frame a `manual` layer shows                                      |
 | `sp.checkSession` | Cancels the request's `sp.*` actions if the canvas was cleared since you read it |
+| `sp.clear`        | Clears the canvas, if it's on the provided session                         |
 
 ### Local IDs only
 
@@ -630,6 +631,11 @@ await bot.sendActions("main", [
 
 `sp.checkSession` must come before the other `sp.*` actions of the request, and it doesn't affect chat actions. Answers
 to triggers that write [memory](#memory) check the session automatically.
+
+Your bot can clear the canvas too, with `{type: "sp.clear", session: state.sessionMeta!.currentSession}`, if it has the
+"Clear the canvas" permission in the room. As for people, nothing happens if the room has moved on to another session or
+the clearing timer doesn't allow a clear yet. The clear comes after the request's drawing, and `sp.checkSession`
+doesn't cancel it. Bots on the canvas get `sp.resync` with the reason `cleared`, as after any clear.
 
 ### Layers and frames
 

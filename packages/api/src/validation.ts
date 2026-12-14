@@ -338,10 +338,16 @@ const CheckSessionActionSchema = z.looseObject({
     session: z.number().int().positive(),
 })
 
+const ClearActionSchema = z.looseObject({
+    type: z.literal("sp.clear"),
+    session: z.number().int().positive(),
+})
+
 const ActionSchema: z.ZodType<Action> = z.discriminatedUnion("type", [
     AddMessageActionSchema,
     SetButtonsActionSchema,
     CheckSessionActionSchema,
+    ClearActionSchema,
     PutLayerActionSchema,
     RemoveLayerActionSchema,
     PutObjectActionSchema,
@@ -392,7 +398,8 @@ function checkFrameOwners(actions: Action[], ctx: z.RefinementCtx): void {
 function checkSessionFirst(actions: Action[], ctx: z.RefinementCtx): void {
     const drawing = actions
         .map((action, i) => ({ action, i }))
-        .filter(({ action }) => action.type.startsWith("sp."))
+        // sp.clear is not a part of the drawing.
+        .filter(({ action }) => action.type.startsWith("sp.") && action.type !== "sp.clear")
     for (const { action, i } of drawing.slice(1)) {
         if (action.type === "sp.checkSession") {
             ctx.addIssue({

@@ -26,6 +26,8 @@ help developing custom clients.
   `button.pressed`, with the button's current `payload`.
 - **Messages for some.** Optional `visibleTo` on `chat.addMessage` whitelists who can see the message, by user IDs as
   the bot receives them. They see a badge meaning that it's visible only to them.
+- **`sp.clear`** clears the canvas if it's still on `session`, given the bot has the clearing permission and the
+  clearing timer allows it. It's applied after the request's drawing.
 - **`source` on `button.pressed`:** where the button was, `{participantMenu: {}}` or `{chatMsg: {messageId, localId}}`.
 
 ### SDK

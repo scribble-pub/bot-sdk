@@ -35,6 +35,7 @@ export type {
     ChatButton,
     ChatTriggerBase,
     CheckSessionAction,
+    ClearAction,
     ErrorResponse,
     GetLogoOptions,
     GetScratchpadPreviewOptions,

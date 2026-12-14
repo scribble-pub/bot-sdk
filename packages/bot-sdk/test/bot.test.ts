@@ -1074,6 +1074,23 @@ describe("sendActions", () => {
         expect(fetchMock).toHaveBeenCalledOnce()
     })
 
+    it("accepts sp.clear anywhere, with a session", async () => {
+        const fetchMock = stubFetch(Response.json({ ok: true }))
+        const bot = new ScribblePubBot({ token: TOKEN })
+
+        await expect(
+            bot.sendActions("main", [{ type: "sp.clear" } as unknown as Action]),
+        ).rejects.toThrow(/session/)
+        expect(fetchMock).not.toHaveBeenCalled()
+
+        await bot.sendActions("main", [
+            { type: "sp.clear", session: 1784975936 },
+            { type: "sp.checkSession", session: 1784975936 },
+            { type: "sp.removeObject", localId: 1 },
+        ])
+        expect(fetchMock).toHaveBeenCalledOnce()
+    })
+
     it("accepts sp.checkSession only before the other drawing actions", async () => {
         const fetchMock = stubFetch(Response.json({ ok: true }))
         const bot = new ScribblePubBot({ token: TOKEN })

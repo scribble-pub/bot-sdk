@@ -846,6 +846,20 @@ export type CheckSessionAction = {
 }
 
 /**
+ * Clears the canvas, as a person with the clearing permission would do, which your bot needs as well. Nothing
+ * happens unless the room is still on `session` and the clearing timer allows a clear. It's applied after the
+ * request's drawing, and isn't canceled by a {@link CheckSessionAction}.
+ */
+export type ClearAction = {
+    type: "sp.clear"
+
+    /**
+     * The {@link ScratchpadSessionMetaMessage.currentSession} your bot read, e.g. `state.sessionMeta.currentSession`.
+     */
+    session: number
+}
+
+/**
  * A single operation your bot wants to perform in the room.
  * This is designed as a "Flat Discriminated Union", meaning the 'type' field
  * dictates which payload fields are required next to it.
@@ -854,6 +868,7 @@ export type Action =
     | AddMessageAction
     | SetButtonsAction
     | CheckSessionAction
+    | ClearAction
     | PutLayerAction
     | RemoveLayerAction
     | PutObjectAction
