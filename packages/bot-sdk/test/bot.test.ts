@@ -316,6 +316,37 @@ describe("scribble.pub bot with Hono", () => {
         expect(seen).toHaveBeenCalledWith("g7Ht2Vb0mR", "uVb7Ht2ZpN")
     })
 
+    it("delivers privileged, absent when the user isn't", async () => {
+        const bot = new ScribblePubBot({ token: TOKEN })
+        const seen = vi.fn()
+
+        bot.on("chat.addressed", (trigger) => {
+            seen(trigger.privileged)
+            return []
+        })
+
+        expect(
+            (await postHook(bot, JSON.stringify(hookPayload({ privileged: true })))).status,
+        ).toBe(200)
+        expect((await postHook(bot, JSON.stringify(hookPayload()))).status).toBe(200)
+        expect(seen.mock.calls).toEqual([[true], [undefined]])
+    })
+
+    it("rejects a privileged that isn't a boolean", async () => {
+        const bot = new ScribblePubBot({ token: TOKEN })
+        bot.on("hook", () => [])
+
+        const res = await postHook(
+            bot,
+            JSON.stringify({ trigger: { ...hookPayload().trigger, privileged: "yes" } }),
+        )
+
+        expect(res.status).toBe(400)
+        expect((await res.json()).details).toEqual(
+            expect.arrayContaining([expect.objectContaining({ path: "trigger.privileged" })]),
+        )
+    })
+
     it("rejects a chat trigger without a userId", async () => {
         const bot = new ScribblePubBot({ token: TOKEN })
         bot.on("hook", () => [])
@@ -528,7 +559,11 @@ describe("menus", () => {
                     text: "Your word: banana",
                     localId: 6,
                     visibleTo: [trigger.userId],
-                    buttons: [{ id: "skip", label: "Skip", payload: { round: 3 } }],
+                    visibleToPrivileged: true,
+                    buttons: [
+                        { id: "skip", label: "Skip", payload: { round: 3 } },
+                        { id: "end", label: "End", visibleToPrivileged: true },
+                    ],
                 },
             ]
         })
@@ -582,6 +617,18 @@ describe("menus", () => {
         [
             "a malformed user ID",
             { type: "chat.addMessage", text: "x", visibleTo: ["g1),hasPermission(x"] },
+        ],
+        [
+            "a visibleToPrivileged that isn't a boolean",
+            { type: "chat.addMessage", text: "x", visibleToPrivileged: "yes" },
+        ],
+        [
+            "a chat button's visibleToPrivileged that isn't a boolean",
+            {
+                type: "chat.addMessage",
+                text: "x",
+                buttons: [{ id: "a", label: "A", visibleToPrivileged: 1 }],
+            },
         ],
         ["chat.setButtons without localId", { type: "chat.setButtons", buttons: [] }],
     ])("refuses %s", async (_, action) => {

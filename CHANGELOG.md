@@ -29,6 +29,10 @@ help developing custom clients.
 - **`sp.clear`** clears the canvas if it's still on `session`, given the bot has the clearing permission and the
   clearing timer allows it. It's applied after the request's drawing.
 - **`source` on `button.pressed`:** where the button was, `{participantMenu: {}}` or `{chatMsg: {messageId, localId}}`.
+- **Privileged users.** `chat.addressed` and `button.pressed` contain `privileged: true` when the user has the new
+  "Bots: privileged user" room permission. Your bot decides what it allows them. `visibleToPrivileged` on `chat.addMessage`
+  shows the message to them (with the badge), besides anyone in `visibleTo`, and on a chat button shows that button only
+  to them.
 
 ### SDK
 
@@ -38,6 +42,8 @@ help developing custom clients.
   `MAX_LAYER_REFS`.
 - **Chat buttons:** `AddMessagePayload.buttons`, `AddMessagePayload.visibleTo`, `SetButtonsAction`, `ChatButton`,
   `ButtonSource`, `ButtonPressedTrigger.source`.
+- **Privileged users:** `ChatTriggerBase.privileged`, `ButtonPressedTrigger.privileged`,
+  `AddMessagePayload.visibleToPrivileged`, and `ChatButton.visibleToPrivileged`.
 
 #### Changed
 

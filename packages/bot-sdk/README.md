@@ -128,6 +128,13 @@ Every chat trigger, `replyTo`, and `button.pressed` trigger include a `userId` f
 - **Case-sensitive**: Always compare the whole string case-sensitively. Watch out for default database collations (like
   MySQL's `utf8mb4_general_ci`) that might silently treat `uAbC` and `uabc` as the same user.
 
+### Privileged users
+
+Chat triggers and `button.pressed` also contain `privileged: true` when the user has the "Bots: privileged user"
+permission in the room; otherwise the field is absent. Room owners have it, and they can grant it to others. The
+platform gives it no meaning of its own: your bot decides what privileged users may do, such as starting or stopping a
+game, changing bot settings. It is evaluated when the trigger is sent, so check it on every trigger rather than remembering it.
+
 ### AI bots
 
 The platform marks bots backed by an AI model, as opposed to more deterministic utility bots, as **AI bots**. The flag
@@ -955,6 +962,9 @@ bot.on("button.pressed", (trigger) => {
   `localId` when sending it so you can update or clear its buttons later.
 - **`visibleTo`** restricts who can see the message to a list of up to 64 user IDs. Recipients see an indicator that the
   message isn't visible to everyone, and any reply to it is only visible to users who can see both messages.
+- **`visibleToPrivileged: true`** shows the message to [privileged users](#privileged-users), with the same indicator:
+  only to them, or to them besides those in `visibleTo`. On a button, it shows that button only to privileged users
+  among those who see the message, and only they can press it. Buttons have no indicators.
 - **Chat outlives the canvas:** Clearing or restoring the canvas (`sp.resync`) leaves your messages and their buttons
   intact. For a game, the simplest approach is to end it on `sp.resync`: announce it in chat and clear the game's
   buttons.

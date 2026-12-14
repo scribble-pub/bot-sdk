@@ -175,6 +175,15 @@ export type ChatTriggerBase = TriggerBase &
         userId: string
 
         /**
+         * `true` when the user has the "Bots: privileged user" permission in the room, evaluated when the trigger is
+         * sent; absent otherwise. Room owners have it, and others can be granted it.
+         *
+         * The platform gives it no meaning of its own: your bot decides what privileged users may do, such as
+         * changing bot's settings.
+         */
+        privileged?: boolean | undefined
+
+        /**
          * The room-global unique ID of the chat message that triggered the hook.
          *
          * Use it to reply to this message ({@link OutboundReplyTarget.messageId}), to record the message
@@ -321,6 +330,11 @@ export type ButtonPressedTrigger = TriggerBase &
          * The ID of the user who pressed the button. The same as {@link ChatTriggerBase.userId}.
          */
         userId: string
+
+        /**
+         * Whether the user who pressed the button is privileged. The same as {@link ChatTriggerBase.privileged}.
+         */
+        privileged?: boolean | undefined
 
         /**
          * The {@link MenuButton.id} or {@link ChatButton.id} of the button.
@@ -495,7 +509,7 @@ export type AddMessagePayload = {
 
     /**
      * Who can see the message, by their user IDs as your bot gets them ({@link ChatTriggerBase.userId}): at most
-     * {@link MAX_LAYER_REFS}. They see a badge that it isn't for everyone. Omit it to show the button for everyone;
+     * {@link MAX_LAYER_REFS}. They see a badge that it isn't for everyone. Omit it to show the message to everyone;
      * an empty list isn't accepted.
      *
      * A reply to the message is seen only by whoever sees both.
@@ -503,7 +517,15 @@ export type AddMessagePayload = {
     visibleTo?: string[] | undefined
 
     /**
-     * Buttons under the message, at most {@link MAX_CHAT_BUTTONS}, for everyone who sees it. A press reaches your
+     * Shows the message to privileged users ({@link ChatTriggerBase.privileged}), as they are at the time each one
+     * reads the chat. With {@link visibleTo}, they see it besides those it names. Either way they see a badge that it
+     * isn't for everyone.
+     */
+    visibleToPrivileged?: boolean | undefined
+
+    /**
+     * Buttons under the message, at most {@link MAX_CHAT_BUTTONS}, for everyone who sees it unless a button is
+     * {@link ChatButton.visibleToPrivileged}. A press reaches your
      * bot as a {@link ButtonPressedTrigger}. Give the message a {@link localId} to change them later
      * ({@link SetButtonsAction}).
      */
@@ -529,6 +551,12 @@ export type ChatButton = {
      * press brings back the payload the button has then, in {@link ButtonPressedTrigger.payload}.
      */
     payload?: Json | undefined
+
+    /**
+     * Shows the button only to privileged users ({@link ChatTriggerBase.privileged}) among those who see the
+     * message; no one else can press it. Unlike {@link AddMessagePayload.visibleToPrivileged}, there is no badge.
+     */
+    visibleToPrivileged?: boolean | undefined
 }
 
 /**

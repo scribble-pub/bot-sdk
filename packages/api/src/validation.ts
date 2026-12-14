@@ -42,6 +42,7 @@ const chatFields = {
     ...contextFields,
     username: z.string(),
     userId: z.string(),
+    privileged: z.boolean().optional(),
     messageId: z.number(),
     text: z.string(),
 }
@@ -70,6 +71,7 @@ const ButtonPressedTriggerSchema = z.looseObject({
     type: z.literal("button.pressed"),
     username: z.string(),
     userId: z.string(),
+    privileged: z.boolean().optional(),
     buttonId: z.string(),
     payload: z.json().optional(),
     source: z.looseObject({
@@ -173,6 +175,7 @@ const AddMessageActionSchema = z.looseObject({
         .min(1)
         .max(MAX_LAYER_REFS)
         .optional(),
+    visibleToPrivileged: z.boolean().optional(),
     buttons: z.lazy(() =>
         z.array(ChatButtonSchema).max(MAX_CHAT_BUTTONS).superRefine(checkUniqueIds).optional(),
     ),
@@ -314,6 +317,7 @@ const ChatButtonSchema = z.looseObject({
     id: MenuButtonSchema.shape.id,
     label: MenuButtonSchema.shape.label,
     payload: MenuButtonSchema.shape.payload,
+    visibleToPrivileged: z.boolean().optional(),
 })
 
 const SetButtonsActionSchema = z.looseObject({
