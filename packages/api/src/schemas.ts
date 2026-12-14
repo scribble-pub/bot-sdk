@@ -130,7 +130,7 @@ export type Json = string | number | boolean | null | Json[] | { [key: string]: 
  * What every trigger from a room tells your bot about the canvas, so your bot needs no storage of its own.
  *
  * Answers use optimistic concurrency, so answer as if your bot were the only one acting: an answer that writes
- * {@link SetMemoryAction memory} applies only if the memory is still {@link memory}, on the same canvas. Otherwise,
+ * {@link SetMemoryAction memory} applies only if the memory is still {@link spMemory}, on the same canvas. Otherwise,
  * none of the answer is applied, chat messages included, and your bot gets the trigger again with the memory as it
  * is now, up to 3 attempts. Answers that don't write the memory are applied as they are.
  */
@@ -148,11 +148,15 @@ export type TriggerContext = {
 
     /**
      * The same for every attempt of a trigger.
+     *
+     * When deduplicating webhook deliveries in your own storage, pair this with {@link attempt}
+     * (e.g. `${triggerId}:${attempt}`) — deduplicating on `triggerId` alone will drop optimistic-concurrency retries.
      */
     triggerId: string
 
     /**
-     * 1 for the first attempt.
+     * 1 for the first attempt; increments on optimistic-concurrency retries when an answer writing
+     * {@link SetMemoryAction memory} conflicted with a concurrent update.
      */
     attempt: number
 }
@@ -196,8 +200,10 @@ export type ChatTriggerBase = TriggerBase &
         /**
          * The room-global unique ID of the chat message that triggered the hook.
          *
-         * Use it to reply to this message ({@link OutboundReplyTarget.messageId}), to record the message
-         * in your own storage, and as a deduplication key — it is stable and unique.
+         * Use it to reply to this message ({@link OutboundReplyTarget.messageId}) and to record the message
+         * in your own storage — it is stable and unique. If you deduplicate hook deliveries, key on
+         * `(${triggerId}, ${attempt})` rather than `messageId` alone, because optimistic-concurrency retries
+         * redeliver the same message with a higher {@link TriggerContext.attempt}.
          *
          * IDs rise monotonically, so sorting by it gives chronological order. They come from the chat's global event
          * counter, shared with other events (such as message editing), so expect gaps: consecutive messages rarely
@@ -938,15 +944,16 @@ export type SetMemoryAction = {
     type: "sp.setMemory"
 
     /**
-     * The new memory, `null` to drop it.
+     * The new memory, `null` to drop it. Must be strict JSON (omit keys instead of setting them to `undefined`).
      */
     memory: Json
 
     /**
-     * For requests your bot makes on its own: the {@link ScratchpadMemoryMessage.rev} it read. The request fails with
-     * 409 Conflict, applying nothing, if the memory has changed since. Leave it out to write regardless. Revisions
-     * start over on a new canvas, so start the request with a {@link CheckSessionAction} too. Answers to triggers
-     * don't need either.
+     * For requests your bot makes on its own: the {@link ScratchpadMemoryMessage.rev} it read from
+     * `getScratchpadState` (triggers carry `spMemory` rather than `rev`). The request fails with
+     * 409 Conflict (with the current `spSession`, `spMemory`, and `rev` in the body), applying nothing,
+     * if the memory has changed since. Leave it out to write regardless. Revisions start over on a new canvas,
+     * so start the request with a {@link CheckSessionAction} too. Answers to triggers don't need either.
      */
     rev?: number | undefined
 }

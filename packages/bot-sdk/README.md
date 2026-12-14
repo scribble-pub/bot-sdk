@@ -46,11 +46,11 @@ bot.on("chat.addressed", (trigger) => {
 
 A hook goes to the handler registered for its trigger type, already narrowed to it:
 
-| Trigger          | Fires when                                                                                                          | Fields                                                                                                                                |
-|------------------|---------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------|
-| `chat.addressed` | A message is addressed to your bot — it opens with the bot's tag, replies to one of the bot's own messages, or both | `username`, `userId`, `messageId`, `text` (which includes the tag), and `replyToMessageId` plus `replyTo` when the message is a reply |
-| `button.pressed` | Someone clicks a button in your bot's [menu](#menus)                                                                | `username`, `userId`, `buttonId`, and `payload` (if the button had one)                                                               |
-| `sp.resync`      | The canvas was replaced and your bot had a [menu](#menus) or [memory](#memory) on either canvas                     | `reason` (`cleared`, `restored`, or `restarted`)                                                                                      |
+| Trigger          | Fires when                                                                                                                      | Fields                                                                                                                                |
+|------------------|---------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------|
+| `chat.addressed` | A message is addressed to your bot — it opens with the bot's tag, replies to one of the bot's own messages, or both             | `username`, `userId`, `privileged`, `messageId`, `text` (which includes the tag), and `replyToMessageId` plus `replyTo` on replies   |
+| `button.pressed` | Someone clicks a button in your bot's [menu](#menus), on one of its [chat messages](#chat-buttons-and-messages-for-some), or a [chat command](#chat-commands) action | `username`, `userId`, `privileged`, `buttonId`, `payload` (if set), and `source` (`participantMenu`, `chatMsg`, or `chatCommands`)   |
+| `sp.resync`      | The canvas was replaced and your bot had a [menu](#menus), [memory](#memory), or [chat commands](#chat-commands)                | `reason` (`cleared`, `restored`, or `restarted`)                                                                                      |
 
 Every trigger also contains `type`, `room`, `timestamp`, and `directUrl`, which describe the hook itself rather than
 what happened.
@@ -872,6 +872,39 @@ await bot.sendActions("main", [
   resets both when a new session starts. Other bots' memories are never exposed.
 - **Scoped to the drawing session:** Clearing the canvas drops your memory, and restoring a drawing from the gallery
   brings back the memory it was saved with (see [`sp.resync`](#canvas-replacements-spresync)).
+
+### Don't forget (especially if your bot keeps its own DB)
+
+If all your state fits inside `sp.setMemory` (≤ 8 KiB), you usually need no database at all. If your bot *does* maintain
+external storage (SQLite, Postgres, in-memory cache, etc.) alongside `sp.setMemory`, keep these pitfalls in mind:
+
+- **Deduplicate on `(triggerId, attempt)`, not `triggerId` or `messageId` alone.** Optimistic-concurrency retries
+  redeliver the same `triggerId` (and `messageId`) with `attempt: 2` or `3`. Deduplicating on `triggerId` alone silently
+  drops retries.
+- **Don't key your DB solely on `(room, spSession)` without storing a pointer or state in `sp.setMemory`.**
+  - A **gallery restore** starts a *new* `spSession` while restoring your previous layers, objects (`localId`s), and
+    `spMemory`. Without `sp.setMemory`, a DB keyed on `(room, spSession)` sees an unknown session and treats the
+    restored drawing as blank.
+  - A **server restart** can keep the *same* `spSession` while rolling the canvas and `spMemory` back to a backup from a
+    few minutes ago. Compare `trigger.spMemory` against your DB and roll back when they diverge.
+- **Expect DB-before-response rollbacks on retries.** If your hook handler mutates its own DB and returns `sp.setMemory`,
+  and the platform rejects that answer due to optimistic concurrency, *none* of the answer's actions were applied on the
+  platform. When `attempt: 2` arrives with the real `trigger.spMemory`, reconcile/roll back your DB to match it.
+- **Skip `sp.setMemory` on read-only or state-preserving answers.** Answers that omit `sp.setMemory` apply
+  unconditionally and never contend on optimistic concurrency (e.g., `help`, `status`, or a playhead roll that doesn't
+  change your stored state).
+- **Don't rely on `sp.resync` alone.** Your bot may be restarting or offline when a clear, gallery restore, or server
+  restart happens. Sync known rooms on startup with `getScratchpadState(room)` (inspecting `state.memory`,
+  `state.ownLayers`, and `state.ownObjects`), and lazily resync on any trigger whose `spSession` or `spMemory` disagrees
+  with local state.
+- **Standalone `sendActions` & `memoryRev`:** Triggers carry `spMemory` rather than `memoryRev`. To guard a proactive
+  `sendActions` call against concurrent writes or a same-session server rollback, fetch `state.memoryRev` via
+  `getScratchpadState(room)` and send `[sp.checkSession, ..., { type: "sp.setMemory", memory, rev: state.memoryRev }]`,
+  retrying on `409 Conflict` (whose JSON body contains the current `spSession`, `spMemory`, and `rev`). If you split a
+  large drawing across multiple `sendActions` chunks, put `sp.setMemory` in the **last** chunk so a failed earlier chunk
+  doesn't advance memory ahead of the canvas.
+- **Strip `undefined` values before passing JSON.** SDK validation uses strict JSON (`z.json()`), so object properties
+  explicitly set to `undefined` fail validation on `sp.setMemory` and button `payload` — omit absent keys instead.
 
 ## Menus
 

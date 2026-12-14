@@ -20,7 +20,8 @@
         }
     },
     "files": [
-        "dist"
+        "dist",
+        "skills"
     ],
     "devDependencies": {
         "@hono/node-server": "^2.1.7",
@@ -31,7 +32,7 @@
     },
     "scripts": {
         "dev": "tsx examples/local-server.ts",
-        "build": "tsdown src/index.mts",
+        "build": "tsdown src/index.mts && node -e \"const fs=require('node:fs');fs.mkdirSync('skills/scribble-pub-bot',{recursive:true});fs.copyFileSync('../../skills/scribble-pub-bot/SKILL.md','skills/scribble-pub-bot/SKILL.md')\"",
         "test": "vitest run"
     }
 }

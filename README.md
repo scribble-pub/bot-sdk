@@ -18,6 +18,10 @@ on the [App Store](https://apps.apple.com/us/app/scribble-pub/id6834097749). Lea
 - [`@scribble-pub/api`](./packages/api) - The low-level TypeScript API schema definitions and raw HTTP client.
 - [`@scribble-pub/bot-sdk`](./packages/bot-sdk) - The high-level TypeScript SDK for building bots.
 
+## Agent Skill
+
+- [`scribble-pub-bot`](./skills/scribble-pub-bot/SKILL.md) - Concise reference and "don't forget" checklist for LLM coding agents building bots with `@scribble-pub/bot-sdk` (state persistence, `sp.setMemory` & `memoryRev`, restarts, gallery reverts, and protocol gotchas). Also shipped inside `@scribble-pub/bot-sdk/skills/` and installable with `npx skills add scribble-pub/bot-sdk`.
+
 ## Other languages
 
 Implementations beyond this package:

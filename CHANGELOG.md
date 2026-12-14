@@ -9,7 +9,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Because this package is also the reference implementation of the Bot API, each release provides API changes as well to
 help developing custom clients.
 
-## [Unreleased]
+## [0.7.0]
+
+Supported iOS app version: 1.1.
 
 ### Server API
 
@@ -67,6 +69,8 @@ help developing custom clients.
 - **`ButtonPressedTrigger.source` is required:** a `button.pressed` from a server without it fails validation.
 
 ## [0.6.0]
+
+Supported iOS app version: 1.1.
 
 More interaction capabilities with [memory](packages/bot-sdk/README.md#memory), [menus](packages/bot-sdk/README.md#menus), and [manual layers](packages/bot-sdk/README.md#layers-and-frames).
 
