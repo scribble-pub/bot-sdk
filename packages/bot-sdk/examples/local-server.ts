@@ -28,7 +28,7 @@ bot.on("chat.addressed", (trigger) => {
         console.log(`[Bot] ${trigger.username} replied to own #${parent.localId}: '${parent.text}'`)
         return [
             {
-                type: "chat.addMessage",
+                type: "chat.putMessage",
                 text: parent.quoteText
                     ? `You quoted '${parent.quoteText}'.`
                     : `You replied '${trigger.text}'.`,
@@ -41,7 +41,7 @@ bot.on("chat.addressed", (trigger) => {
     console.log(`[Bot] Addressed by ${trigger.username}`)
     return [
         {
-            type: "chat.addMessage",
+            type: "chat.putMessage",
             text: `Hi ${trigger.username}! You wrote '${trigger.text}' to me.`,
             // Comes back as replyTo.localId when somebody replies to this message.
             localId: nextLocalId(),

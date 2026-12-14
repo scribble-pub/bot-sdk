@@ -87,7 +87,7 @@ export function sliceRunes(text: string, start: number, length?: number): string
  * ```typescript
  * const range = quoteRange(trigger.replyTo.text ?? "", "the interesting part")
  * if (range) {
- *     return [{ type: "chat.addMessage", text: "About that…", replyTo: { messageId, ...range } }]
+ *     return [{ type: "chat.putMessage", text: "About that…", replyTo: { messageId, ...range } }]
  * }
  * ```
  *

@@ -6,6 +6,8 @@ import {
     type IncomingTrigger,
     MAX_ACTIONS,
     MAX_CHAT_BUTTONS,
+    MAX_CHAT_COMMAND_TEXT,
+    MAX_CHAT_COMMANDS,
     MAX_LAYER_REFS,
     MAX_MEMORY_BYTES,
     MAX_MENU_BUTTONS,
@@ -79,6 +81,7 @@ const ButtonPressedTriggerSchema = z.looseObject({
         chatMsg: z
             .looseObject({ messageId: z.number().int(), localId: z.number().int().optional() })
             .optional(),
+        chatCommands: z.looseObject({}).optional(),
     }),
 })
 
@@ -165,8 +168,9 @@ const ReplyTargetSchema = z
         }
     })
 
-const AddMessageActionSchema = z.looseObject({
-    type: z.literal("chat.addMessage"),
+const PutMessageActionSchema = z.looseObject({
+    // chat.addMessage is its old name.
+    type: z.literal(["chat.putMessage", "chat.addMessage"]),
     text: z.string(),
     localId: localIdField,
     replyTo: ReplyTargetSchema.optional(),
@@ -326,6 +330,34 @@ const SetButtonsActionSchema = z.looseObject({
     buttons: z.array(ChatButtonSchema).max(MAX_CHAT_BUTTONS).superRefine(checkUniqueIds),
 })
 
+const ChatCommandSchema = z
+    .looseObject({
+        id: MenuButtonSchema.shape.id,
+        label: MenuButtonSchema.shape.label,
+        desc: MenuButtonSchema.shape.desc,
+        text: z
+            .string()
+            .max(MAX_CHAT_COMMAND_TEXT)
+            .refine((s) => s.trim() !== "", { message: "must not be blank" })
+            .optional(),
+        payload: MenuButtonSchema.shape.payload,
+        visibleToPrivileged: z.boolean().optional(),
+    })
+    .superRefine((command, ctx) => {
+        if (command.text !== undefined && command.payload !== undefined) {
+            ctx.addIssue({
+                code: "custom",
+                path: ["payload"],
+                message: "a command with text goes into the input, so it has no payload",
+            })
+        }
+    })
+
+const SetCommandsActionSchema = z.looseObject({
+    type: z.literal("chat.setCommands"),
+    commands: z.array(ChatCommandSchema).max(MAX_CHAT_COMMANDS).superRefine(checkUniqueIds),
+})
+
 const SetMenuActionSchema = z.looseObject({
     type: z.literal("sp.setMenu"),
     buttons: z.array(MenuButtonSchema).max(MAX_MENU_BUTTONS).superRefine(checkUniqueIds),
@@ -348,8 +380,9 @@ const ClearActionSchema = z.looseObject({
 })
 
 const ActionSchema: z.ZodType<Action> = z.discriminatedUnion("type", [
-    AddMessageActionSchema,
+    PutMessageActionSchema,
     SetButtonsActionSchema,
+    SetCommandsActionSchema,
     CheckSessionActionSchema,
     ClearActionSchema,
     PutLayerActionSchema,

@@ -15,24 +15,39 @@ help developing custom clients.
 
 #### New
 
+- **`chat.putMessage` edits.** `chat.putMessage` is the new name of `chat.addMessage`, which is still accepted as the
+  same action. Putting a `localId` the bot already used changes that message instead of being dropped: its `text`
+  and `buttons` become what the action says (no `buttons` removes them), while who sees it and what it replies to
+  stay as they were. Putting it unchanged has no effect, so retries stay safe.
 - **Restricted layers.** `drawRefs` and `modRefs` on `sp.putLayer` specify who besides the bot may draw on the layer
   (or move lines onto it) and who may change its frames in the UI, by user IDs as the bot gets them in triggers, at most
   `MAX_LAYER_REFS` (64) each. Every put sets both: without `drawRefs` (or with `null`), a layer is open to everyone,
   as before, and `[]` keeps it to the bot alone; without `modRefs`, only the bot changes it. Lines from anyone else on
   a restricted layer are not accepted.
   `modRefs` don't allow removing the layer (its last frame) or changing its animation mode.
-- **Chat buttons.** `buttons` on `chat.addMessage` puts up to `MAX_CHAT_BUTTONS` (15) buttons under the message, and
+- **Chat buttons.** `buttons` on `chat.putMessage` puts up to `MAX_CHAT_BUTTONS` (15) buttons under the message, and
   `chat.setButtons` replaces or removes the buttons of the bot's message with that `localId`. A press comes as
   `button.pressed`, with the button's current `payload`.
-- **Messages for some.** Optional `visibleTo` on `chat.addMessage` whitelists who can see the message, by user IDs as
+- **Chat commands.** `chat.setCommands` lists up to `MAX_CHAT_COMMANDS` (20) commands under the bot in the chat's
+  bot menu, so people don't have to remember what to type. A command without `text` is an action, pressed like a chat
+  button: it comes as `button.pressed` with `source: {chatCommands: {}}` and the command's `payload`, and posts nothing.
+  A command with `text` puts it into the input after a mention of the bot, where `‹placeholders›` are selected one by
+  one with Tab. `visibleToPrivileged` lists a command only for privileged users. The list belongs to the chat, so
+  clearing the canvas keeps it. `sp.resync` also comes to bots with chat commands, to send them again.
+- **Messages for some.** Optional `visibleTo` on `chat.putMessage` whitelists who can see the message, by user IDs as
   the bot receives them. They see a badge meaning that it's visible only to them.
 - **`sp.clear`** clears the canvas if it's still on `session`, given the bot has the clearing permission and the
   clearing timer allows it. It's applied after the request's drawing.
 - **`source` on `button.pressed`:** where the button was, `{participantMenu: {}}` or `{chatMsg: {messageId, localId}}`.
 - **Privileged users.** `chat.addressed` and `button.pressed` contain `privileged: true` when the user has the new
-  "Bots: privileged user" room permission. Your bot decides what it allows them. `visibleToPrivileged` on `chat.addMessage`
+  "Bots: privileged user" room permission. Your bot decides what it allows them. `visibleToPrivileged` on `chat.putMessage`
   shows the message to them (with the badge), besides anyone in `visibleTo`, and on a chat button shows that button only
   to them.
+
+#### Changed
+
+- **A deleted chat message's `localId` stays taken** until the message would have expired, so putting it again doesn't
+  bring the message back. Before, it was posted again.
 
 ### SDK
 
@@ -40,10 +55,12 @@ help developing custom clients.
 
 - **Restricted layers:** `PutLayerPayload.drawRefs` and `PutLayerPayload.modRefs`, validated locally, and
   `MAX_LAYER_REFS`.
-- **Chat buttons:** `AddMessagePayload.buttons`, `AddMessagePayload.visibleTo`, `SetButtonsAction`, `ChatButton`,
+- **Chat buttons:** `PutMessagePayload.buttons`, `PutMessagePayload.visibleTo`, `SetButtonsAction`, `ChatButton`,
   `ButtonSource`, `ButtonPressedTrigger.source`.
+- **`chat.putMessage`:** `PutMessageAction` and `PutMessagePayload`. `AddMessageAction` and `AddMessagePayload` are
+  deprecated.
 - **Privileged users:** `ChatTriggerBase.privileged`, `ButtonPressedTrigger.privileged`,
-  `AddMessagePayload.visibleToPrivileged`, and `ChatButton.visibleToPrivileged`.
+  `PutMessagePayload.visibleToPrivileged`, and `ChatButton.visibleToPrivileged`.
 
 #### Changed
 

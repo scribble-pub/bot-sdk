@@ -13,6 +13,7 @@ import ScribblePubBot, {
     FOREGROUND_LAYER_ID,
     MAX_ACTIONS,
     MAX_CHAT_BUTTONS,
+    MAX_CHAT_COMMANDS,
     MAX_LOCAL_ID,
     ScribblePubApiError,
     ScribblePubValidationError,
@@ -99,7 +100,7 @@ describe("scribble.pub bot with Hono", () => {
         bot.on("hook", (trigger) => {
             return [
                 {
-                    type: "chat.addMessage",
+                    type: "chat.putMessage",
                     text: `Responding to a ${trigger.type} in ${trigger.room}`,
                 },
             ]
@@ -113,7 +114,7 @@ describe("scribble.pub bot with Hono", () => {
         expect(data).toEqual({
             actions: [
                 {
-                    type: "chat.addMessage",
+                    type: "chat.putMessage",
                     text: "Responding to a chat.addressed in main",
                 },
             ],
@@ -136,14 +137,14 @@ describe("scribble.pub bot with Hono", () => {
 
         bot.on("chat.addressed", async (trigger) => {
             await new Promise((resolve) => setTimeout(resolve, 5))
-            return [{ type: "chat.addMessage", text: `Hi, ${trigger.username}!` }]
+            return [{ type: "chat.putMessage", text: `Hi, ${trigger.username}!` }]
         })
 
         const res = await postHook(bot, JSON.stringify(hookPayload()))
 
         expect(res.status).toBe(200)
         expect(await res.json()).toEqual({
-            actions: [{ type: "chat.addMessage", text: "Hi, TheBestArtist!" }],
+            actions: [{ type: "chat.putMessage", text: "Hi, TheBestArtist!" }],
         } as HookResponse)
     })
 
@@ -203,10 +204,10 @@ describe("scribble.pub bot with Hono", () => {
         const bot = new ScribblePubBot({ token: TOKEN })
         const seen = vi.fn()
 
-        bot.on("chat.addressed", () => [{ type: "chat.addMessage", text: "should not run" }])
+        bot.on("chat.addressed", () => [{ type: "chat.putMessage", text: "should not run" }])
         bot.on("unsupported", (trigger) => {
             seen(trigger.type, trigger.room)
-            return [{ type: "chat.addMessage", text: `dropped ${trigger.type}` }]
+            return [{ type: "chat.putMessage", text: `dropped ${trigger.type}` }]
         })
 
         const { room, timestamp, directUrl } = hookPayload().trigger
@@ -220,7 +221,7 @@ describe("scribble.pub bot with Hono", () => {
         expect(seen).toHaveBeenCalledWith("chat.somethingNew", "main")
         // Its actions are applied like any other handler's.
         expect(await res.json()).toEqual({
-            actions: [{ type: "chat.addMessage", text: "dropped chat.somethingNew" }],
+            actions: [{ type: "chat.putMessage", text: "dropped chat.somethingNew" }],
         } as HookResponse)
     })
 
@@ -229,7 +230,7 @@ describe("scribble.pub bot with Hono", () => {
 
         bot.on("chat.addressed", (trigger) => [
             {
-                type: "chat.addMessage",
+                type: "chat.putMessage",
                 text: `${trigger.username} replied to my #${trigger.replyTo?.localId}`,
                 localId: trigger.messageId,
                 replyTo: { messageId: trigger.messageId },
@@ -242,7 +243,7 @@ describe("scribble.pub bot with Hono", () => {
         expect(await res.json()).toEqual({
             actions: [
                 {
-                    type: "chat.addMessage",
+                    type: "chat.putMessage",
                     text: "TheBestArtist replied to my #77",
                     localId: 4210,
                     replyTo: { messageId: 4210 },
@@ -395,7 +396,7 @@ describe("scribble.pub bot with Hono", () => {
         const bot = new ScribblePubBot({ token: TOKEN })
         const unsupported = vi.fn(() => [])
 
-        bot.on("chat.addressed", () => [{ type: "chat.addMessage", text: "handled" }])
+        bot.on("chat.addressed", () => [{ type: "chat.putMessage", text: "handled" }])
         bot.on("unsupported", unsupported)
 
         const res = await postHook(bot, JSON.stringify(hookPayload()))
@@ -451,7 +452,7 @@ describe("scribble.pub bot with Hono", () => {
         const catchAll = vi.fn()
 
         bot.on("chat.addressed", (trigger) => [
-            { type: "chat.addMessage", text: `Hi, ${trigger.username}!` },
+            { type: "chat.putMessage", text: `Hi, ${trigger.username}!` },
         ])
         bot.on("hook", () => {
             catchAll()
@@ -462,7 +463,7 @@ describe("scribble.pub bot with Hono", () => {
 
         expect(res.status).toBe(200)
         expect(await res.json()).toEqual({
-            actions: [{ type: "chat.addMessage", text: "Hi, TheBestArtist!" }],
+            actions: [{ type: "chat.putMessage", text: "Hi, TheBestArtist!" }],
         } as HookResponse)
         expect(catchAll).not.toHaveBeenCalled()
     })
@@ -493,7 +494,7 @@ describe("scribble.pub bot with Hono", () => {
     it("rejects when the handler returns invalid actions", async () => {
         const bot = new ScribblePubBot({ token: TOKEN })
         // @ts-expect-error intentionally returning a malformed action to test the guardrail
-        bot.on("hook", () => [{ type: "chat.addMessage" }])
+        bot.on("hook", () => [{ type: "chat.putMessage" }])
 
         const res = await postHook(bot, JSON.stringify(hookPayload()))
 
@@ -555,7 +556,7 @@ describe("menus", () => {
             return [
                 { type: "chat.setButtons", localId: 5, buttons: [] },
                 {
-                    type: "chat.addMessage",
+                    type: "chat.putMessage",
                     text: "Your word: banana",
                     localId: 6,
                     visibleTo: [trigger.userId],
@@ -590,11 +591,83 @@ describe("menus", () => {
         expect((await res.json()).actions).toHaveLength(2)
     })
 
+    it("delivers a press of a chat command", async () => {
+        const bot = new ScribblePubBot({ token: TOKEN })
+        const pressed = vi.fn()
+        bot.on("button.pressed", (trigger) => {
+            pressed(trigger)
+            return []
+        })
+        const payload = {
+            trigger: {
+                type: "button.pressed",
+                room: "main",
+                timestamp: 1779999999,
+                directUrl: "https://eu.scribble.pub",
+                username: "TheBestArtist",
+                userId: "gK3n9Qw2zL",
+                buttonId: "roll",
+                payload: { do: "roll" },
+                source: { chatCommands: {} },
+                spSession: 1764590000,
+                triggerId: "t9f3Kq0Lz2mA",
+                attempt: 1,
+            },
+        }
+
+        const res = await postHook(bot, JSON.stringify(payload))
+
+        expect(res.status).toBe(200)
+        expect(pressed).toHaveBeenCalledWith(payload.trigger)
+    })
+
+    it("accepts chat commands", async () => {
+        const bot = new ScribblePubBot({ token: TOKEN })
+        bot.on("sp.resync", () => [
+            {
+                type: "chat.setCommands",
+                commands: [
+                    { id: "roll", label: "Roll", payload: { do: "roll" } },
+                    { id: "help", label: "Help" },
+                    {
+                        id: "fill",
+                        label: "Fill cells",
+                        desc: "Fill cells with a theme",
+                        text: "fill cells ‹1-5› with ‹theme›",
+                    },
+                    {
+                        id: "model",
+                        label: "Model",
+                        text: "model ‹name›",
+                        visibleToPrivileged: true,
+                    },
+                ],
+            },
+        ])
+        const res = await postHook(
+            bot,
+            JSON.stringify({
+                trigger: {
+                    type: "sp.resync",
+                    room: "main",
+                    timestamp: 1779999999,
+                    directUrl: "https://eu.scribble.pub",
+                    reason: "cleared",
+                    spSession: 1764590000,
+                    triggerId: "t9f3Kq0Lz2mA",
+                    attempt: 1,
+                },
+            }),
+        )
+        expect(res.status).toBe(200)
+        expect((await res.json()).actions).toHaveLength(1)
+    })
+
     it.each([
         [
             "too many chat buttons",
             {
-                type: "chat.addMessage",
+                type: "chat.putMessage",
                 text: "x",
                 buttons: Array.from({ length: MAX_CHAT_BUTTONS + 1 }, (_, i) => ({
                     id: `b${i}`,
@@ -613,24 +686,58 @@ describe("menus", () => {
                 ],
             },
         ],
-        ["no one in visibleTo", { type: "chat.addMessage", text: "x", visibleTo: [] }],
+        ["no one in visibleTo", { type: "chat.putMessage", text: "x", visibleTo: [] }],
         [
             "a malformed user ID",
-            { type: "chat.addMessage", text: "x", visibleTo: ["g1),hasPermission(x"] },
+            { type: "chat.putMessage", text: "x", visibleTo: ["g1),hasPermission(x"] },
         ],
         [
             "a visibleToPrivileged that isn't a boolean",
-            { type: "chat.addMessage", text: "x", visibleToPrivileged: "yes" },
+            { type: "chat.putMessage", text: "x", visibleToPrivileged: "yes" },
         ],
         [
             "a chat button's visibleToPrivileged that isn't a boolean",
             {
-                type: "chat.addMessage",
+                type: "chat.putMessage",
                 text: "x",
                 buttons: [{ id: "a", label: "A", visibleToPrivileged: 1 }],
             },
         ],
         ["chat.setButtons without localId", { type: "chat.setButtons", buttons: [] }],
+        [
+            "a command with both text and a payload",
+            {
+                type: "chat.setCommands",
+                commands: [
+                    { id: "fill", label: "Fill", text: "fill ‹cells›", payload: { do: "fill" } },
+                ],
+            },
+        ],
+        [
+            "a repeated command",
+            {
+                type: "chat.setCommands",
+                commands: [
+                    { id: "a", label: "A", text: "a" },
+                    { id: "a", label: "B", text: "b" },
+                ],
+            },
+        ],
+        [
+            "too many commands",
+            {
+                type: "chat.setCommands",
+                commands: Array.from({ length: MAX_CHAT_COMMANDS + 1 }, (_, i) => ({
+                    id: `c${i}`,
+                    label: "C",
+                    text: "c",
+                })),
+            },
+        ],
+        [
+            "a command with blank text",
+            { type: "chat.setCommands", commands: [{ id: "a", label: "A", text: " " }] },
+        ],
     ])("refuses %s", async (_, action) => {
         const bot = new ScribblePubBot({ token: TOKEN })
         bot.on("button.pressed", () => [action as Action])
@@ -653,6 +760,37 @@ describe("menus", () => {
             }),
         )
         expect((await res.json()).error).toBe("handler returned invalid actions")
+    })
+
+    it("accepts chat.addMessage, the old name of chat.putMessage", async () => {
+        const bot = new ScribblePubBot({ token: TOKEN })
+        const old: Action = {
+            type: "chat.addMessage",
+            text: "hi",
+            localId: 3,
+            buttons: [{ id: "a", label: "A" }],
+        }
+        bot.on("button.pressed", () => [old])
+        const res = await postHook(
+            bot,
+            JSON.stringify({
+                trigger: {
+                    type: "button.pressed",
+                    room: "main",
+                    timestamp: 1779999999,
+                    directUrl: "https://eu.scribble.pub",
+                    username: "a",
+                    userId: "uK3n9Qw2zL",
+                    buttonId: "join",
+                    source: { participantMenu: {} },
+                    spSession: 1764590000,
+                    triggerId: "t9f3Kq0Lz2mA",
+                    attempt: 1,
+                },
+            }),
+        )
+        expect(res.status).toBe(200)
+        expect((await res.json()).actions).toEqual([old])
     })
 
     it('delivers a canvas replacement to the "sp.resync" handler', async () => {
@@ -806,7 +944,7 @@ describe("registerWebhook", () => {
 })
 
 describe("sendActions", () => {
-    const HELLO = [{ type: "chat.addMessage", text: "hi" }] as const satisfies Action[]
+    const HELLO = [{ type: "chat.putMessage", text: "hi" }] as const satisfies Action[]
 
     afterEach(() => {
         vi.unstubAllGlobals()
@@ -909,7 +1047,7 @@ describe("sendActions", () => {
 
         await expect(
             // @ts-expect-error intentionally malformed to test the guardrail
-            bot.sendActions("main", [{ type: "chat.addMessage" }]),
+            bot.sendActions("main", [{ type: "chat.putMessage" }]),
         ).rejects.toThrow(/invalid actions: actions\.0\.text/)
         expect(fetchMock).not.toHaveBeenCalled()
     })
@@ -920,7 +1058,7 @@ describe("sendActions", () => {
 
         await expect(
             bot.sendActions("main", [
-                { type: "chat.addMessage", text: "hi", replyTo: { messageId: 1, localId: 2 } },
+                { type: "chat.putMessage", text: "hi", replyTo: { messageId: 1, localId: 2 } },
             ]),
         ).rejects.toThrow(/give either messageId or localId, not both/)
         expect(fetchMock).not.toHaveBeenCalled()
@@ -930,7 +1068,7 @@ describe("sendActions", () => {
         const bot = new ScribblePubBot({ token: TOKEN })
 
         await expect(
-            bot.sendActions("main", [{ type: "chat.addMessage", text: "hi", replyTo: {} }]),
+            bot.sendActions("main", [{ type: "chat.putMessage", text: "hi", replyTo: {} }]),
         ).rejects.toThrow(/one of messageId or localId is required/)
     })
 
@@ -939,7 +1077,7 @@ describe("sendActions", () => {
 
         await expect(
             bot.sendActions("main", [
-                { type: "chat.addMessage", text: "hi", replyTo: { messageId: 1, quoteStart: 3 } },
+                { type: "chat.putMessage", text: "hi", replyTo: { messageId: 1, quoteStart: 3 } },
             ]),
         ).rejects.toThrow(/quoteStart and quoteLength must be given together/)
     })
@@ -950,7 +1088,7 @@ describe("sendActions", () => {
 
         await expect(
             bot.sendActions("main", [
-                { type: "chat.addMessage", text: "hi", localId: MAX_LOCAL_ID + 2 },
+                { type: "chat.putMessage", text: "hi", localId: MAX_LOCAL_ID + 2 },
             ]),
         ).rejects.toThrow(/invalid actions: actions\.0\.localId/)
         expect(fetchMock).not.toHaveBeenCalled()
@@ -1150,7 +1288,7 @@ describe("sendActions", () => {
 
         // Chat actions don't count.
         await bot.sendActions("main", [
-            { type: "chat.addMessage", text: "hi" },
+            { type: "chat.putMessage", text: "hi" },
             check,
             { type: "sp.removeObject", localId: 1 },
         ])
@@ -1162,7 +1300,7 @@ describe("sendActions", () => {
 
         const error = await bot
             // @ts-expect-error intentionally malformed to test the guardrail
-            .sendActions("main", [{ type: "chat.addMessage" }, { type: "nope", text: "x" }])
+            .sendActions("main", [{ type: "chat.putMessage" }, { type: "nope", text: "x" }])
             .catch((e) => e)
 
         expect(error).toBeInstanceOf(ScribblePubValidationError)

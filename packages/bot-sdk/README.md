@@ -34,7 +34,7 @@ bot.on("chat.addressed", (trigger) => {
     // Return an array of actions for the platform to execute in the room
     return [
         {
-            type: "chat.addMessage",
+            type: "chat.putMessage",
             text: `You said: ${trigger.text}`,
             replyTo: {messageId: trigger.messageId},
         },
@@ -133,7 +133,39 @@ Every chat trigger, `replyTo`, and `button.pressed` trigger include a `userId` f
 Chat triggers and `button.pressed` also contain `privileged: true` when the user has the "Bots: privileged user"
 permission in the room; otherwise the field is absent. Room owners have it, and they can grant it to others. The
 platform gives it no meaning of its own: your bot decides what privileged users may do, such as starting or stopping a
-game, changing bot settings. It is evaluated when the trigger is sent, so check it on every trigger rather than remembering it.
+game, changing bot settings. It is evaluated when the trigger is sent, so check it on every trigger rather than
+remembering it.
+
+### Chat commands
+
+People shouldn't have to remember what to type to your bot. `chat.setCommands` lists up to `MAX_CHAT_COMMANDS`
+commands under your bot in the chat's bot menu:
+
+```typescript
+return [
+    {
+        type: "chat.setCommands",
+        commands: [
+            {id: "hint", label: "Get a hint", payload: {do: "hint"}},
+            {id: "draw", label: "Draw a shape", text: "draw ‹count:3› ‹shape›"},
+            {id: "reset", label: "Reset game", payload: {do: "reset"}, visibleToPrivileged: true},
+        ],
+    },
+];
+```
+
+- **Actions** (without `text`) work like chat buttons: nothing appears in the chat, and your bot receives
+  `button.pressed` with `source: {chatCommands: {}}` and the command's `payload`. Only people who may write in the chat
+  can press them.
+- **Commands with `text`** put `@YourBot text` into the input to finish and send as an ordinary message. Placeholders
+  (`‹name›` or `‹name:default›`) are selected one by one with Tab or a tap, and a message with one left in it isn't
+  sent. Without placeholders, the caret goes to the end, so `draw a` suggests a prompt to finish.
+- **`visibleToPrivileged`** lists a command only for privileged users, and only they can press an action. Text can still
+  be typed by anyone.
+
+The list belongs to the chat: clearing the canvas keeps it. Send it again on `sp.resync`, which comes to bots with
+chat commands after a clear, a restore from the gallery, or a server restart that may have brought back an older list.
+Sending the same list again changes nothing, and an empty list removes it.
 
 ### AI bots
 
@@ -157,7 +189,7 @@ Reply to a message by naming it in `replyTo`:
 ```typescript
 bot.on("chat.addressed", (trigger) => [
     {
-        type: "chat.addMessage",
+        type: "chat.putMessage",
         text: `You said: ${trigger.text}`,
         replyTo: {messageId: trigger.messageId},
     },
@@ -181,18 +213,18 @@ you needs nothing else.
 
 `localId` is an optional integer you assign to outbound messages, unique among your bot's messages in a room.
 
-It enables a **fire-and-forget** architecture: your bot can fire off `chat.addMessage` requests and ignore the HTTP
+It enables a **fire-and-forget** architecture: your bot can fire off `chat.putMessage` requests and ignore the HTTP
 response entirely, because it can always refer to those messages later using the IDs it defined itself.
 
 ```typescript
 const workingId = nextId();
 
-bot.sendActions("roomName", [{type: "chat.addMessage", text: "Working on it…", localId: workingId}]);
+bot.sendActions("roomName", [{type: "chat.putMessage", text: "Working on it…", localId: workingId}]);
 
 // 20 minutes later...
 bot.sendActions("roomName", [
     {
-        type: "chat.addMessage",
+        type: "chat.putMessage",
         text: "Here is your result: 42",
         localId: nextId(),
         replyTo: {localId: workingId},
@@ -200,19 +232,25 @@ bot.sendActions("roomName", [
 ]);
 ```
 
-It serves three core purposes:
+It serves four core purposes:
 
 - **Identifying replies:** It returns as `replyTo.localId` when someone replies to your message, letting you match it
   against your database without tracking the platform's global IDs.
-- **Idempotency & Retries:** Re-sending an identical `localId` is safely ignored as a duplicate instead of posting a
+- **Editing:** Putting a `localId` again changes that message instead of posting another one: its `text` and `buttons`
+  become what you send now, and leaving out `buttons` removes them. Its `visibleTo`, `visibleToPrivileged` and
+  `replyTo` stay as the first put made them, since an edit can't take a message back from those who saw it.
+- **Idempotency & Retries:** If nothing changed, putting the message again does nothing, so a retry never posts a
   second message. _(Note: This requires storing the `localId` before sending, so a retry uses the exact same ID)._
 - **Replying to yourself:** You can reply to your own earlier message using `replyTo: { localId: 42 }` without ever
   fetching its global `messageId`, like we did above. Provide either `messageId` or `localId`, never both.
 
 **Choosing a `localId`:**
 
-- **Uniqueness is required:** The platform drops duplicate IDs. Use a single ID scheme for all messages in a room to
-  avoid collisions.
+- **Uniqueness is required:** A reused ID edits the message that has it. Use a single ID scheme for all messages in a
+  room to avoid collisions.
+- **IDs stay taken:** Unlike a removed drawing's, a chat message's ID isn't freed when a moderator deletes the message:
+  putting it again does nothing, so a deleted message doesn't come back. IDs are freed when their messages expire,
+  after about two days.
 - **Limits:** Values must not exceed `MAX_LOCAL_ID` (2^53-1) to survive JSON round-trips in JS.
 - **Single-instance bots:** For bots with no database, seed a counter from the clock to survive restarts without
   collisions:
@@ -221,6 +259,8 @@ It serves three core purposes:
 let localIdSeq = Date.now();
 const nextLocalId = () => ++localIdSeq;
 ```
+
+`chat.addMessage` is the old name of `chat.putMessage`, and still accepted as the same action.
 
 #### Quoting part of a message
 
@@ -243,7 +283,7 @@ bot.on("chat.addressed", (trigger) => {
 
     return [
         {
-            type: "chat.addMessage",
+            type: "chat.putMessage",
             text: "About that…",
             replyTo: {messageId: parent.messageId, ...range},
         },
@@ -339,7 +379,7 @@ A custom `baseUrl` also switches off the built-in room-to-instance table, which 
 You can send actions proactively:
 
 ```typescript
-await bot.sendActions("main", [{type: "chat.addMessage", text: "Good morning!"}]);
+await bot.sendActions("main", [{type: "chat.putMessage", text: "Good morning!"}]);
 ```
 
 If your bot requires longer work such as media processing or LLM querying, you must give the hook response as soon as
@@ -482,7 +522,8 @@ for (const layerId of state.layerOrder) {
 
 - **`sequential`** layers loop on a clock shared by all viewers, so everyone sees the same frame.
 - **`roll`** layers show the frame selected by the room's last dice roll (`sp.roll`, `state.roll`).
-- **`manual`** layers show the frame selected by the layer's own `playhead` (`frames[Math.floor(playhead * frames.length)]`),
+- **`manual`** layers show the frame selected by the layer's own `playhead`
+  (`frames[Math.floor(playhead * frames.length)]`),
   the same for everyone.
 - **`random`** layers show every viewer random frames of their own.
 
@@ -534,15 +575,15 @@ The object fields (`objectType`, `rgba`, `lineWidth`, `points`) are the same as 
 [state](#state-management). People's lines are converted to this format for reading, though, and a line drawn at extreme
 zoom may need more precision than plain floats have.
 
-| Action            | Does                                                                            |
-|-------------------|---------------------------------------------------------------------------------|
-| `sp.putObject`    | Draws an object, or replaces your object with the same `localId`                |
-| `sp.removeObject` | Removes your object                                                             |
-| `sp.putLayer`     | Creates your layer, or replaces its frames if it already exists                 |
-| `sp.removeLayer`  | Removes your layer, with its frames and everything drawn on them                |
-| `sp.setPlayhead`  | Changes which frame a `manual` layer shows                                      |
+| Action            | Does                                                                             |
+|-------------------|----------------------------------------------------------------------------------|
+| `sp.putObject`    | Draws an object, or replaces your object with the same `localId`                 |
+| `sp.removeObject` | Removes your object                                                              |
+| `sp.putLayer`     | Creates your layer, or replaces its frames if it already exists                  |
+| `sp.removeLayer`  | Removes your layer, with its frames and everything drawn on them                 |
+| `sp.setPlayhead`  | Changes which frame a `manual` layer shows                                       |
 | `sp.checkSession` | Cancels the request's `sp.*` actions if the canvas was cleared since you read it |
-| `sp.clear`        | Clears the canvas, if it's on the provided session                         |
+| `sp.clear`        | Clears the canvas, if it's on the provided session                               |
 
 ### Local IDs only
 
@@ -600,7 +641,7 @@ bot.on("chat.addressed", (trigger) => {
 - **Respect viewers' devices.** Each replacement makes every viewer redraw the layer, which costs more
   than drawing a new one. Keep frequent changes modest, and on a layer of your own, away from people's drawing.
 - **Bots don't keep a room active.** Their drawing doesn't reset the inactivity timer (if set in the room), so a room
-that clears after inactivity still clears while a bot draws.
+  that clears after inactivity still clears while a bot draws.
 
 Like people's, your objects stack in the order they are drawn: a new object goes on top of its frame, whatever its
 `localId`, and the actions of a request are applied in order. To draw something under what is already there, use a
@@ -673,7 +714,8 @@ doesn't cancel it. Bots on the canvas get `sp.resync` with the reason `cleared`,
 A layer plays its frames in `animationMode`: `sequential` (by default), `random`, `roll` (the frame of the room's last
 dice roll, as in the UI), or `manual`.
 
-A **`manual`** layer displays a single frame picked by its own `playhead` (`frames[Math.floor(playhead * frames.length)]`),
+A **`manual`** layer displays a single frame picked by its own `playhead`
+(`frames[Math.floor(playhead * frames.length)]`),
 shown identically to all viewers. Only the layer's owner can change its playhead:
 
 - **`playhead` on `sp.putLayer`** (optional, in `[0, 1)`): sets which frame a `manual` layer shows. Without it, a new
@@ -787,14 +829,14 @@ Every trigger from the room brings your memory back in `trigger.spMemory` (absen
 many bots need no storage of their own:
 
 ```typescript
-type PollMemory = {votes: Record<string, string>};
+type PollMemory = { votes: Record<string, string> };
 
 bot.on("chat.addressed", (trigger) => {
     const prev = (trigger.spMemory as PollMemory | undefined) ?? {votes: {}};
     const votes = {...prev.votes, [trigger.userId]: trigger.text};
     return [
         {type: "sp.setMemory", memory: {votes}},
-        {type: "chat.addMessage", text: `Total votes: ${Object.keys(votes).length}`},
+        {type: "chat.putMessage", text: `Total votes: ${Object.keys(votes).length}`},
     ];
 });
 ```
@@ -840,7 +882,7 @@ Build the menu from your bot's memory and send it whole each time. It is applied
 request.
 
 ```typescript
-type GameMemory = {turn: number};
+type GameMemory = { turn: number };
 
 function menuFor(memory: GameMemory | undefined) {
     if (!memory) {
@@ -866,7 +908,7 @@ bot.on("button.pressed", (trigger) => {
         ];
     }
     if (trigger.buttonId === "roll") {
-        const payload = trigger.payload as {turn?: number} | undefined;
+        const payload = trigger.payload as { turn?: number } | undefined;
         // Ignore clicks from an earlier turn that arrived after the button changed.
         if (!memory || payload?.turn !== memory.turn) return;
 
@@ -932,13 +974,13 @@ certain users:
 ```typescript
 bot.on("chat.addressed", (trigger) => [
     {
-        type: "chat.addMessage",
+        type: "chat.putMessage",
         localId: 7,
         text: "A new round starts. Who's in?",
         buttons: [{id: "join", label: "Join", payload: {round: 3}}],
     },
     {
-        type: "chat.addMessage",
+        type: "chat.putMessage",
         text: "Your word is: banana",
         visibleTo: [trigger.userId],
     },
@@ -957,9 +999,9 @@ bot.on("button.pressed", (trigger) => {
 - **Pressing a button** triggers `button.pressed` with `source: {chatMsg: {messageId, localId}}`. Unlike menu buttons, a
   chat button's `payload` stays on the server, so `trigger.payload` always reflects the button's current payload when
   the press is processed.
-- **Updating or removing buttons:** `chat.setButtons` replaces the buttons on a message identified by its `localId`, and
-  an empty list removes them. Clicks on removed buttons never reach your bot — just be sure to give the message a
-  `localId` when sending it so you can update or clear its buttons later.
+- **Updating or removing buttons:** putting the message again with its `localId` sets its text and buttons together;
+  `chat.setButtons` replaces only the buttons, and an empty list removes them. Clicks on removed buttons never reach
+  your bot — just be sure to give the message a `localId` when sending it so you can update or clear its buttons later.
 - **`visibleTo`** restricts who can see the message to a list of up to 64 user IDs. Recipients see an indicator that the
   message isn't visible to everyone, and any reply to it is only visible to users who can see both messages.
 - **`visibleToPrivileged: true`** shows the message to [privileged users](#privileged-users), with the same indicator:

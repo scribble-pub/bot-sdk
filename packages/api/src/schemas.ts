@@ -47,6 +47,16 @@ export const MAX_LAYER_REFS = 64
 export const MAX_CHAT_BUTTONS = 15
 
 /**
+ * The most chat commands your bot can offer in a room ({@link SetCommandsAction}).
+ */
+export const MAX_CHAT_COMMANDS = 20
+
+/**
+ * The longest {@link ChatCommand.text}, in characters.
+ */
+export const MAX_CHAT_COMMAND_TEXT = 500
+
+/**
  * The ID of the default foreground layer, `fg` in the UI. Every drawing session starts with it.
  *
  * People can't change or remove the default layers, so both their IDs are fixed. The IDs of their single frames are
@@ -226,7 +236,7 @@ export type RepliedMessage = {
     messageId: number
 
     /**
-     * The value your bot passed as {@link AddMessagePayload.localId} when it posted this message.
+     * The value your bot passed as {@link PutMessagePayload.localId} when it posted this message.
      *
      * Present only when the replied-to message is your bot's own and contains a local ID,
      * which makes it the key to look the message up in your own storage.
@@ -310,8 +320,9 @@ export type ChatAddressedTrigger = ChatTriggerBase & {
 }
 
 /**
- * Someone clicked a button of your bot: one of its menu ({@link SetMenuAction}) or one on its chat message
- * ({@link ChatButton}). {@link ButtonPressedTrigger.source} tells which.
+ * Someone clicked a button of your bot: one of its menu ({@link SetMenuAction}), one on its chat message
+ * ({@link ChatButton}), or one of its chat commands ({@link ChatCommand}). {@link ButtonPressedTrigger.source} tells
+ * which.
  *
  * A menu button sends back the {@link MenuButton.payload} it had when the person saw it, even if your bot has
  * replaced the button since then. Compare it with {@link TriggerContext.spMemory} to tell what the press means now,
@@ -337,13 +348,13 @@ export type ButtonPressedTrigger = TriggerBase &
         privileged?: boolean | undefined
 
         /**
-         * The {@link MenuButton.id} or {@link ChatButton.id} of the button.
+         * The {@link MenuButton.id}, {@link ChatButton.id} or {@link ChatCommand.id} of the button.
          */
         buttonId: string
 
         /**
-         * The payload of the button: a menu button's as the person saw it, a chat button's as it is now. Absent if it
-         * had none.
+         * The payload of the button: a menu button's as the person saw it, a chat button's or a chat command's as it is
+         * now. Absent if it had none.
          */
         payload?: Json | undefined
 
@@ -373,19 +384,27 @@ export type ButtonSource = {
               messageId: number
 
               /**
-               * The {@link AddMessagePayload.localId} your bot gave the message, if any.
+               * The {@link PutMessagePayload.localId} your bot gave the message, if any.
                */
               localId?: number | undefined
           }
         | undefined
+
+    /**
+     * Among your bot's chat commands ({@link SetCommandsAction}).
+     */
+    chatCommands?: Record<string, never> | undefined
 }
 
 /**
- * Time to resync: the canvas was replaced by another one, and your bot had a menu or a memory on either of them. Forget
- * what you assumed about it; the context is the new canvas: set your menu ({@link SetMenuAction}) from its {@link TriggerContext.spMemory}, whatever the {@link reason} is.
+ * Time to resync: the canvas was replaced by another one, and your bot had a menu or a memory on either of them, or has
+ * chat commands ({@link SetCommandsAction}). Forget what you assumed about it; the context is the new canvas: set your
+ * menu ({@link SetMenuAction}) from its {@link TriggerContext.spMemory}, and your chat commands, whatever the
+ * {@link reason} is.
  *
  * Menus and memories belong to the canvas: a clear drops them, a drawing restored from the gallery brings back the
- * ones it was saved with, and a restart can roll them back to the last backup, up to a few minutes old. Handling the
+ * ones it was saved with, and a restart can roll them back to the last backup, up to a few minutes old. Chat commands
+ * belong to the chat, but a restart can roll them back too, to a list an older version of your bot sent. Handling the
  * clear, which is common, handles the other two, which are rare and hard to test.
  */
 export type SpResyncTrigger = TriggerBase &
@@ -449,7 +468,7 @@ export type OutboundReplyTarget = {
     messageId?: number | undefined
 
     /**
-     * The {@link AddMessagePayload.localId} of one of your bot's own earlier messages.
+     * The {@link PutMessagePayload.localId} of one of your bot's own earlier messages.
      *
      * Lets a bot reply to something it posted without fetching the room-global ID.
      * Mutually exclusive with {@link OutboundReplyTarget.messageId}; passing both is rejected.
@@ -479,9 +498,10 @@ export type OutboundReplyTarget = {
 }
 
 /**
- * Tells the platform to post a new chat message into the room as the bot.
+ * Tells the platform to post a chat message into the room as the bot, or with a {@link localId} it already used, to
+ * change that message.
  */
-export type AddMessagePayload = {
+export type PutMessagePayload = {
     text: string
 
     /**
@@ -489,11 +509,14 @@ export type AddMessagePayload = {
      *
      * The platform gives it back as {@link RepliedMessage.localId}
      * which can help the bot match a reply against its own records without fetching room-global IDs.
-     * It can also serve deduplication: re-sending the same `localId` into the
-     * same room drops the new message, as long as the original message exists
-     * (chat messages expire after about two days).
      *
-     * Send nothing or 0 to have no local ID. 0 or absent values are not deduplicated.
+     * Putting a `localId` again changes the message instead of posting another one, as long as it exists (chat
+     * messages expire after about two days): its {@link text} and {@link buttons} become what you send now, and
+     * leaving out `buttons` removes them. Its {@link visibleTo}, {@link visibleToPrivileged} and {@link replyTo}
+     * stay as the first put made them. If nothing changed, nothing happens, so a retry with the same `localId` is
+     * safe. A message a moderator deleted stays deleted, and its `localId` stays taken until it would have expired.
+     *
+     * Send nothing or 0 to have no local ID: such a message is always posted as new.
      *
      * We recommend keeping an incremental counter in a DB. For single-instance, memory-only bots,
      * a simple solution with little risks can be setting the local counter to current unix time in milliseconds.
@@ -526,14 +549,14 @@ export type AddMessagePayload = {
     /**
      * Buttons under the message, at most {@link MAX_CHAT_BUTTONS}, for everyone who sees it unless a button is
      * {@link ChatButton.visibleToPrivileged}. A press reaches your
-     * bot as a {@link ButtonPressedTrigger}. Give the message a {@link localId} to change them later
-     * ({@link SetButtonsAction}).
+     * bot as a {@link ButtonPressedTrigger}. Give the message a {@link localId} to change them later, by putting it
+     * again or with {@link SetButtonsAction}.
      */
     buttons?: ChatButton[] | undefined
 }
 
 /**
- * A button under a chat message of your bot ({@link AddMessagePayload.buttons}).
+ * A button under a chat message of your bot ({@link PutMessagePayload.buttons}).
  */
 export type ChatButton = {
     /**
@@ -554,20 +577,20 @@ export type ChatButton = {
 
     /**
      * Shows the button only to privileged users ({@link ChatTriggerBase.privileged}) among those who see the
-     * message; no one else can press it. Unlike {@link AddMessagePayload.visibleToPrivileged}, there is no badge.
+     * message; no one else can press it. Unlike {@link PutMessagePayload.visibleToPrivileged}, there is no badge.
      */
     visibleToPrivileged?: boolean | undefined
 }
 
 /**
- * Replaces the buttons of your bot's chat message, e.g. to remove a "Join" whose game has started. An empty list
- * removes them. A press of a button that is gone doesn't reach your bot.
+ * Replaces the buttons of your bot's chat message, e.g. to remove a "Join" whose game has started, leaving its text
+ * as it is. An empty list removes them. A press of a button that is gone doesn't reach your bot.
  */
 export type SetButtonsAction = {
     type: "chat.setButtons"
 
     /**
-     * The {@link AddMessagePayload.localId} of the message.
+     * The {@link PutMessagePayload.localId} of the message.
      */
     localId: number
 
@@ -578,9 +601,80 @@ export type SetButtonsAction = {
 }
 
 /**
- * Posts a chat message into the room as the bot.
+ * A command of your bot, listed under your bot in the chat's bot menu so people don't have to remember what to type.
+ * It is one of two kinds:
+ * - With {@link text}, it puts the text into the input after a mention of your bot, which the client adds, to finish
+ *   and send: a message that reaches your bot as a {@link ChatAddressedTrigger}.
+ * - Without, it is an action, pressed like a {@link ChatButton}: nothing appears in the chat, and your bot gets a
+ *   {@link ButtonPressedTrigger} from `source.chatCommands`, with the command's current {@link payload}. Only people
+ *   who may write in the chat can press it.
  */
-export type AddMessageAction = { type: "chat.addMessage" } & AddMessagePayload
+export type ChatCommand = {
+    /**
+     * 1 to 32 letters, digits, `-`, `_`, or `.`, unique among your bot's commands.
+     */
+    id: string
+
+    /**
+     * The command's name in the menu, at most 40 characters.
+     */
+    label: string
+
+    /**
+     * A longer description, shown under the label. At most 100 characters.
+     */
+    desc?: string | undefined
+
+    /**
+     * What goes into the input after the mention of your bot, at most {@link MAX_CHAT_COMMAND_TEXT} characters. It
+     * may hold placeholders like `‹cells›` or `‹cells:1-5›` (a default after the colon): the first one is selected,
+     * Tab goes to the next, and a message with one left isn't sent. Without placeholders the cursor goes to the end,
+     * e.g. `fill empty cells with` suggests a prompt to finish. Leave it out for an action.
+     */
+    text?: string | undefined
+
+    /**
+     * An action's payload, like {@link ChatButton.payload}: any JSON, at most {@link MAX_MENU_PAYLOAD_BYTES} bytes,
+     * kept on the server. Not with {@link text}.
+     */
+    payload?: Json | undefined
+
+    /**
+     * Lists the command only for privileged users ({@link ChatTriggerBase.privileged}); only they can press an
+     * action. A command with {@link text} is only hidden: anyone can type it, so check
+     * {@link ChatTriggerBase.privileged} when it arrives.
+     */
+    visibleToPrivileged?: boolean | undefined
+}
+
+/**
+ * Replaces your bot's commands in the room's chat ({@link ChatCommand}); an empty list removes them. They belong to
+ * the chat: clearing the canvas keeps them. Send them again when handling {@link SpResyncTrigger}, which also comes
+ * after a restart that may have rolled them back. Sending the same list again changes nothing.
+ */
+export type SetCommandsAction = {
+    type: "chat.setCommands"
+
+    /**
+     * At most {@link MAX_CHAT_COMMANDS}.
+     */
+    commands: ChatCommand[]
+}
+
+/**
+ * Posts a chat message into the room as the bot, or changes the one with the same {@link PutMessagePayload.localId}.
+ */
+export type PutMessageAction = { type: "chat.putMessage" } & PutMessagePayload
+
+/**
+ * @deprecated The old name of {@link PutMessageAction}, accepted as the same action.
+ */
+export type AddMessageAction = { type: "chat.addMessage" } & PutMessagePayload
+
+/**
+ * @deprecated Use {@link PutMessagePayload}.
+ */
+export type AddMessagePayload = PutMessagePayload
 
 /**
  * Where a new layer goes among the others.
@@ -893,8 +987,10 @@ export type ClearAction = {
  * dictates which payload fields are required next to it.
  */
 export type Action =
+    | PutMessageAction
     | AddMessageAction
     | SetButtonsAction
+    | SetCommandsAction
     | CheckSessionAction
     | ClearAction
     | PutLayerAction
