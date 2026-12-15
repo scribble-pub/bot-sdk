@@ -33,9 +33,14 @@ export type ScratchpadLayer = {
     animationMode: AnimationMode
 
     /**
-     * Present on `manual` layers only: the frame shown is `frames[Math.floor(playhead * frames.length)]`.
+     * Present on `manual` and `roll` layers: the frame shown is `frames[Math.floor(playhead * frames.length)]`.
      */
     playhead?: number | undefined
+
+    /**
+     * Present on `roll` layers: positive group ID shared by layers that roll together.
+     */
+    rollGroup?: number | undefined
 
     lastEventId: number
 
@@ -188,7 +193,7 @@ export class ScratchpadState {
         const count = layer.frames.length
         switch (layer.animationMode) {
             case "roll":
-                return layer.frames[Math.min(Math.floor(this.session.roll * count), count - 1)]
+                return layer.frames[Math.min(Math.floor((layer.playhead ?? this.session.roll) * count), count - 1)]
             case "manual":
                 return layer.frames[Math.min(Math.floor((layer.playhead ?? 0) * count), count - 1)]
             case "random":
@@ -339,6 +344,7 @@ export class ScratchpadState {
             layer.frames = msg.frames
             layer.animationMode = msg.animationMode
             layer.playhead = msg.playhead
+            layer.rollGroup = msg.rollGroup
             layer.lastEventId = msg.lastEventId
             layer.localId = msg.localId
             layer.frameIdsByLocalId = msg.frameIdsByLocalId
@@ -348,6 +354,7 @@ export class ScratchpadState {
                 frames: msg.frames,
                 animationMode: msg.animationMode,
                 playhead: msg.playhead,
+                rollGroup: msg.rollGroup,
                 lastEventId: msg.lastEventId,
                 localId: msg.localId,
                 frameIdsByLocalId: msg.frameIdsByLocalId,

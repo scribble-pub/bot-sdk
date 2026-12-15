@@ -1180,10 +1180,15 @@ export type ScratchpadLayerMessage = {
     lastEventId: number
 
     /**
-     * Present on `manual` layers only: the frame shown is `frames[Math.floor(playhead * frames.length)]`
+     * Present on `manual` and `roll` layers: the frame shown is `frames[Math.floor(playhead * frames.length)]`
      * (see {@link SetPlayheadAction.playhead}).
      */
     playhead?: number | undefined
+
+    /**
+     * Present on `roll` layers: positive group ID shared by layers that roll together.
+     */
+    rollGroup?: number | undefined
 
     /**
      * The {@link PutLayerPayload.localId} your bot gave this layer.

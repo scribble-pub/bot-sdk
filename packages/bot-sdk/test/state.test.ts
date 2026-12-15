@@ -263,4 +263,16 @@ describe("RoomState", () => {
         expect(state.layers.get(2)?.playhead).toBe(0.75)
         expect(state.visibleFrameId(2)).toBe(21)
     })
+
+    it("tracks per-layer playhead and rollGroup on roll layers", () => {
+        const state = ScratchpadState.fromMessages([
+            meta(1),
+            { ...layer(2, [20, 21, 22, 23], 2), animationMode: "roll", playhead: 0.3, rollGroup: 10 },
+            { ...layer(3, [30, 31], 3), animationMode: "roll", playhead: 0.8, rollGroup: 20 },
+        ])
+        expect(state.layers.get(2)?.rollGroup).toBe(10)
+        expect(state.layers.get(3)?.rollGroup).toBe(20)
+        expect(state.visibleFrameId(2)).toBe(21)
+        expect(state.visibleFrameId(3)).toBe(31)
+    })
 })
