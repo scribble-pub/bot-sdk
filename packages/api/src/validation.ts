@@ -226,16 +226,28 @@ const LayerPositionSchema = z
         }
     })
 
-const PutLayerActionSchema = z.looseObject({
-    type: z.literal("sp.putLayer"),
-    localId: drawingLocalIdField,
-    frameLocalIds: z.array(drawingLocalIdField).min(1).max(256),
-    animationMode: z.enum(["sequential", "random", "roll", "manual"]).optional(),
-    position: LayerPositionSchema.optional(),
-    playhead: z.number().min(0).lt(1).optional(),
-    drawRefs: z.array(z.string().min(1).max(64)).max(MAX_LAYER_REFS).nullish(),
-    modRefs: z.array(z.string().min(1).max(64)).max(MAX_LAYER_REFS).nullish(),
-})
+const PutLayerActionSchema = z
+    .looseObject({
+        type: z.literal("sp.putLayer"),
+        localId: drawingLocalIdField,
+        frameLocalIds: z.array(drawingLocalIdField).min(1).max(256),
+        animationMode: z.enum(["sequential", "random", "roll", "manual"]).optional(),
+        animationGroup: z.number().int().min(0).optional(),
+        animationGroupLocalId: drawingLocalIdField.optional(),
+        position: LayerPositionSchema.optional(),
+        playhead: z.number().min(0).lt(1).optional(),
+        drawRefs: z.array(z.string().min(1).max(64)).max(MAX_LAYER_REFS).nullish(),
+        modRefs: z.array(z.string().min(1).max(64)).max(MAX_LAYER_REFS).nullish(),
+    })
+    .superRefine((action, ctx) => {
+        if (action.animationGroup !== undefined && action.animationGroupLocalId !== undefined) {
+            ctx.addIssue({
+                code: "custom",
+                path: ["animationGroup"],
+                message: "animationGroup and animationGroupLocalId must not both be set",
+            })
+        }
+    })
 
 const RemoveLayerActionSchema = z.looseObject({
     type: z.literal("sp.removeLayer"),

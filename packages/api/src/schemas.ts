@@ -769,6 +769,20 @@ export type PutLayerPayload = {
     animationMode?: AnimationMode | undefined
 
     /**
+     * For `roll` and `random` layers: a global animation group ID to join (from {@link ScratchpadLayerMessage.animationGroup}),
+     * or `0` to start a new group. Cannot be combined with {@link PutLayerPayload.animationGroupLocalId}.
+     * If neither is set, a new layer starts its own group and an existing layer keeps its current one.
+     */
+    animationGroup?: number | undefined
+
+    /**
+     * For `roll` and `random` layers: your bot's local ID for an animation group (must not exceed {@link MAX_LOCAL_ID}).
+     * Your bot's layers in the same mode with the same `animationGroupLocalId` are grouped together without fetching
+     * server IDs. Cannot be combined with {@link PutLayerPayload.animationGroup}.
+     */
+    animationGroupLocalId?: number | undefined
+
+    /**
      * Where a new layer goes, e.g. `{at: "above", layerLocalId: 1}`. Without it, the layer goes on top of all others.
      * Ignored if the layer already exists.
      */
@@ -1207,9 +1221,9 @@ export type ScratchpadLayerMessage = {
     playhead?: number | undefined
 
     /**
-     * Present on `roll` layers: positive group ID shared by layers that roll together.
+     * Present on `roll` and `random` layers: positive group ID shared by synchronized layers in the same mode.
      */
-    rollGroup?: number | undefined
+    animationGroup?: number | undefined
 
     /**
      * The {@link PutLayerPayload.localId} your bot gave this layer.
@@ -1224,6 +1238,13 @@ export type ScratchpadLayerMessage = {
      * Present only on your bot's own layers.
      */
     frameIdsByLocalId?: Record<number, number> | undefined
+
+    /**
+     * The {@link PutLayerPayload.animationGroupLocalId} assigned to this layer's animation group.
+     *
+     * Present only on your bot's own layers that have a local group ID.
+     */
+    animationGroupLocalId?: number | undefined
 }
 
 export type ScratchpadSetLayerOrderMessage = {

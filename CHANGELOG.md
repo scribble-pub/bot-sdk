@@ -49,6 +49,16 @@ Supported iOS app version: 1.1.
   "Bots: privileged user" room permission. Your bot decides what it allows them. `visibleToPrivileged` on `chat.putMessage`
   shows the message to them (with the badge), in addition to anyone in `visibleTo`, and on a chat button shows that
   button only to them.
+- **Animation groups for `roll` and `random` layers.** Each `roll` or `random` layer belongs to an animation group
+  (`animationGroup` on `sp.layer`). Layers in the same group and mode stay in sync, while separate groups roll or pick
+  random frames independently:
+    - `playhead` on `sp.layer` is now also included for `roll` layers, holding the layer's current rolled position in
+      `[0, 1)`. `/roll` rolls all groups; `/roll <layer>` rolls only that layer's group.
+    - `animationGroup` and `animationGroupLocalId` on `sp.putLayer` (mutually exclusive): pass `animationGroupLocalId`
+      (`1..MAX_LOCAL_ID`) to group your bot's own layers of the same mode without fetching server IDs, or a global
+      `animationGroup` ID to join an existing group (`0` starts a new group). If neither is set, a new layer starts its
+      own group and an existing layer keeps its current one.
+    - `animationGroupLocalId` on `sp.layer`: returned on your bot's own layers that have a local group ID.
 
 #### Changed
 
@@ -68,10 +78,15 @@ Supported iOS app version: 1.1.
   deprecated.
 - **Privileged users:** `ChatTriggerBase.privileged`, `ButtonPressedTrigger.privileged`,
   `PutMessagePayload.visibleToPrivileged`, and `ChatButton.visibleToPrivileged`.
+- **Animation groups:** `PutLayerPayload.animationGroup`, `PutLayerPayload.animationGroupLocalId`,
+  `ScratchpadLayerMessage.animationGroup`, `ScratchpadLayerMessage.animationGroupLocalId`,
+  `ScratchpadLayer.animationGroup`, and `ScratchpadLayer.animationGroupLocalId`, validated locally in `PutLayerAction`.
 
 #### Changed
 
 - **`ButtonPressedTrigger.source` is required:** a `button.pressed` from a server without it fails validation.
+- **`ScratchpadState.visibleFrameId`** now uses each `roll` layer's own `playhead` (falling back to `state.roll` for
+  older state exports).
 
 ## [0.6.0]
 
@@ -147,6 +162,8 @@ More interaction capabilities with [memory](packages/bot-sdk/README.md#memory), 
 - **Constants and helper types:** `MAX_MEMORY_BYTES`, `MAX_MENU_BUTTONS`, `MAX_MENU_PAYLOAD_BYTES`, and `Json`.
 
 ## [0.5.0]
+
+Supported iOS app version: 1.0.
 
 **Bots can draw.** A bot can draw lines on any layer, create its own layers, animate them with frames, and
 replace or remove what it has drawn. Everything is identified by the bot's own local IDs, so drawing is currently fully

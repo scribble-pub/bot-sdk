@@ -523,11 +523,14 @@ for (const layerId of state.layerOrder) {
 ```
 
 - **`sequential`** layers loop on a clock shared by all viewers, so everyone sees the same frame.
-- **`roll`** layers show the frame selected by the room's last dice roll (`sp.roll`, `state.roll`).
+- **`roll`** layers show the frame selected by their own `playhead` (`frames[Math.floor(playhead * frames.length)]`),
+  updated by `/roll` (all groups) or `/roll <layer>` (that layer's `animationGroup`). Layers in the same `animationGroup`
+  share a roll, while separate groups roll independently.
 - **`manual`** layers show the frame selected by the layer's own `playhead`
   (`frames[Math.floor(playhead * frames.length)]`),
   the same for everyone.
-- **`random`** layers show every viewer random frames of their own.
+- **`random`** layers show every viewer their own random frames, synchronized within each `animationGroup` and
+  independent across groups.
 
 For a user-facing explanation of layers and animation frames, see
 [scribble.pub/docs/animations](https://scribble.pub/docs/animations).
@@ -713,8 +716,25 @@ doesn't cancel it. Bots on the canvas get `sp.resync` with the reason `cleared`,
   giving it a frame of another layer skips the whole `sp.putLayer` (`sendActions` catches it within one request).
   Once a frame is removed, with its layer or left out of the program, its ID is free again.
 
-A layer plays its frames in `animationMode`: `sequential` (by default), `random`, `roll` (the frame of the room's last
-dice roll, as in the UI), or `manual`.
+A layer plays its frames in `animationMode`: `sequential` (by default), `random`, `roll`, or `manual`.
+
+For **`roll`** and **`random`** layers, layers in the same animation group stay in sync while separate groups update
+independently:
+
+- **`animationGroupLocalId` on `sp.putLayer`**: your bot's local ID for a group (`1..MAX_LOCAL_ID`). Your bot's layers
+  in the same mode with the same `animationGroupLocalId` share a server-assigned group without needing to fetch server
+  IDs first.
+- **`animationGroup` on `sp.putLayer`**: a global group ID (from `sp.layer.animationGroup`) to join an existing group of
+  the same mode, or `0` to start a new group. Cannot be combined with `animationGroupLocalId`.
+- If neither is set, a new `roll`/`random` layer starts its own group, and an existing layer keeps its current one.
+
+```typescript
+// Two roll layers grouped together in one request via animationGroupLocalId:
+[
+    {type: "sp.putLayer", localId: 1, frameLocalIds: [1, 2, 3], animationMode: "roll", animationGroupLocalId: 1},
+    {type: "sp.putLayer", localId: 2, frameLocalIds: [4, 5, 6], animationMode: "roll", animationGroupLocalId: 1},
+];
+```
 
 A **`manual`** layer displays a single frame picked by its own `playhead`
 (`frames[Math.floor(playhead * frames.length)]`),
@@ -741,7 +761,9 @@ shown identically to all viewers. Only the layer's owner can change its playhead
 ```
 
 As with other drawing actions, `sp.setPlayhead` does nothing if the layer or frame is not there. In the state,
-`sp.layer` contains `playhead` for `manual` layers, and `ScratchpadState.visibleFrameId` reads it.
+`sp.layer` includes `playhead` for `manual` and `roll` layers, `animationGroup` for `roll` and `random` layers (and
+`animationGroupLocalId` on your bot's own layers that have a local group ID), and `ScratchpadState.visibleFrameId` reads
+`playhead`.
 
 `position` places a new layer: at the `top` (by default) or the `bottom` of all layers, or `above` or `below` another
 one, by its local ID if it's your own (`{at: "above", layerLocalId: 1}`) or by its global ID if not
@@ -749,7 +771,7 @@ one, by its local ID if it's your own (`{at: "above", layerLocalId: 1}`) or by i
 Next to a layer that is no longer there, the layer goes on top.
 
 Putting a layer that already exists replaces its frame program, its `drawRefs` and `modRefs` (given or not), and its
-`animationMode` and `playhead` if given:
+`animationMode`, `animationGroup`/`animationGroupLocalId`, and `playhead` if given:
 
 - **It keeps its place.** `position` only places a new layer, so updates and retries never move it. Layers can't be
   reordered, by bots or people.

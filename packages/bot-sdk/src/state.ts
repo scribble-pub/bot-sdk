@@ -38,9 +38,9 @@ export type ScratchpadLayer = {
     playhead?: number | undefined
 
     /**
-     * Present on `roll` layers: positive group ID shared by layers that roll together.
+     * Present on `roll` and `random` layers: positive group ID shared by synchronized layers in the same mode.
      */
-    rollGroup?: number | undefined
+    animationGroup?: number | undefined
 
     lastEventId: number
 
@@ -53,6 +53,11 @@ export type ScratchpadLayer = {
      * The IDs of the layer's frames by your bot's own IDs for them. Present only on your bot's own layers.
      */
     frameIdsByLocalId?: Record<number, number> | undefined
+
+    /**
+     * Your bot's local ID for this layer's animation group. Present only on your bot's own layers that have a local group ID.
+     */
+    animationGroupLocalId?: number | undefined
 }
 
 /**
@@ -176,8 +181,8 @@ export class ScratchpadState {
      * - **`sequential`:** the frames loop on a clock shared by all viewers, so this is the frame everyone sees.
      * - **`roll`:** the frame selected by the last dice roll, the same for everyone.
      * - **`manual`:** the frame its playhead stands on, the same for everyone.
-     * - **`random`:** every viewer sees random frames of their own. Pass `random` (from 0 to 1, exclusive) to pick
-     *   one; viewers use the same number for all layers at a time.
+     * - **`random`:** every viewer sees their own random frames. Pass `random` (from 0 to 1, exclusive) to pick one;
+     *   viewers use the same number for layers in the same `animationGroup` and independent numbers across groups.
      *
      * Returns `undefined` if the layer is not there.
      */
@@ -193,7 +198,9 @@ export class ScratchpadState {
         const count = layer.frames.length
         switch (layer.animationMode) {
             case "roll":
-                return layer.frames[Math.min(Math.floor((layer.playhead ?? this.session.roll) * count), count - 1)]
+                return layer.frames[
+                    Math.min(Math.floor((layer.playhead ?? this.session.roll) * count), count - 1)
+                ]
             case "manual":
                 return layer.frames[Math.min(Math.floor((layer.playhead ?? 0) * count), count - 1)]
             case "random":
@@ -344,20 +351,22 @@ export class ScratchpadState {
             layer.frames = msg.frames
             layer.animationMode = msg.animationMode
             layer.playhead = msg.playhead
-            layer.rollGroup = msg.rollGroup
+            layer.animationGroup = msg.animationGroup
             layer.lastEventId = msg.lastEventId
             layer.localId = msg.localId
             layer.frameIdsByLocalId = msg.frameIdsByLocalId
+            layer.animationGroupLocalId = msg.animationGroupLocalId
         } else {
             this.session.layers.set(msg.layerId, {
                 layerId: msg.layerId,
                 frames: msg.frames,
                 animationMode: msg.animationMode,
                 playhead: msg.playhead,
-                rollGroup: msg.rollGroup,
+                animationGroup: msg.animationGroup,
                 lastEventId: msg.lastEventId,
                 localId: msg.localId,
                 frameIdsByLocalId: msg.frameIdsByLocalId,
+                animationGroupLocalId: msg.animationGroupLocalId,
             })
         }
         const updated = this.session.layers.get(msg.layerId)
