@@ -42,6 +42,11 @@ export const MAX_MEMORY_BYTES = 8 * 1024
 export const MAX_LAYER_REFS = 64
 
 /**
+ * How long a {@link ChatTriggerBase.recipientKey} stays valid, in seconds.
+ */
+export const RECIPIENT_KEY_TTL_SECONDS = 8 * 60 * 60
+
+/**
  * The most buttons a chat message of your bot can have ({@link ChatButton}).
  */
 export const MAX_CHAT_BUTTONS = 15
@@ -187,6 +192,14 @@ export type ChatTriggerBase = TriggerBase &
          * can accommodate longer IDs. Always compare the whole string case-sensitively.
          */
         userId: string
+
+        /**
+         * Lets your bot restrict a message's visibility to this user ({@link PutMessagePayload.visibleTo}). It is valid
+         * for 8 hours ({@link RECIPIENT_KEY_TTL_SECONDS}) in this room. Every trigger contains a fresh token.
+         *
+         * Treat it as an opaque string. It is not an ID: compare users by {@link userId}.
+         */
+        recipientKey: string
 
         /**
          * `true` when the user has the "Bots: privileged user" permission in the room, evaluated when the trigger is
@@ -347,6 +360,12 @@ export type ButtonPressedTrigger = TriggerBase &
          * The ID of the user who pressed the button. The same as {@link ChatTriggerBase.userId}.
          */
         userId: string
+
+        /**
+         * Lets your bot restrict a message's visibility to the user who pressed the button. The same as
+         * {@link ChatTriggerBase.recipientKey}.
+         */
+        recipientKey: string
 
         /**
          * Whether the user who pressed the button is privileged. The same as {@link ChatTriggerBase.privileged}.
@@ -537,9 +556,11 @@ export type PutMessagePayload = {
     replyTo?: OutboundReplyTarget | undefined
 
     /**
-     * Who can see the message, by their user IDs as your bot gets them ({@link ChatTriggerBase.userId}): at most
-     * {@link MAX_LAYER_REFS}. They see a badge that it isn't for everyone. Omit it to show the message to everyone;
-     * an empty list isn't accepted.
+     * Who can see the message, by the recipient keys of their triggers ({@link ChatTriggerBase.recipientKey}), not by user
+     * IDs: at most {@link MAX_LAYER_REFS}. Recipients see a badge indicating restricted visibility. Omit it to show the
+     * message to everyone; an empty list isn't accepted.
+     *
+     * If the key is expired, the user will not see the message. Nobody will see it if all keys are expires.
      *
      * A reply to the message is seen only by whoever sees both.
      */
@@ -547,16 +568,16 @@ export type PutMessagePayload = {
 
     /**
      * Shows the message to privileged users ({@link ChatTriggerBase.privileged}), as they are at the time each one
-     * reads the chat. With {@link visibleTo}, they see it besides those it names. Either way they see a badge that it
-     * isn't for everyone.
+     * reads the chat. With {@link visibleTo}, they see it in addition to the listed recipients. Either way they see a
+     * badge indicating restricted visibility.
      */
     visibleToPrivileged?: boolean | undefined
 
     /**
      * Buttons under the message, at most {@link MAX_CHAT_BUTTONS}, for everyone who sees it unless a button is
      * {@link ChatButton.visibleToPrivileged}. A press reaches your
-     * bot as a {@link ButtonPressedTrigger}. Give the message a {@link localId} to change them later, by putting it
-     * again or with {@link SetButtonsAction}.
+     * bot as a {@link ButtonPressedTrigger}. Give the message a {@link localId} to change them later, by editing it
+     * with {@link PutMessageAction} or {@link SetButtonsAction}.
      */
     buttons?: ChatButton[] | undefined
 }

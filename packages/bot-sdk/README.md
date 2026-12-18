@@ -49,7 +49,7 @@ A hook goes to the handler registered for its trigger type, already narrowed to 
 | Trigger          | Fires when                                                                                                                      | Fields                                                                                                                                |
 |------------------|---------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------|
 | `chat.addressed` | A message is addressed to your bot — it opens with the bot's tag, replies to one of the bot's own messages, or both             | `username`, `userId`, `privileged`, `messageId`, `text` (which includes the tag), and `replyToMessageId` plus `replyTo` on replies   |
-| `button.pressed` | Someone clicks a button in your bot's [menu](#menus), on one of its [chat messages](#chat-buttons-and-messages-for-some), or a [chat command](#chat-commands) action | `username`, `userId`, `privileged`, `buttonId`, `payload` (if set), and `source` (`participantMenu`, `chatMsg`, or `chatCommands`)   |
+| `button.pressed` | Someone clicks a button in your bot's [menu](#menus), on one of its [chat messages](#chat-buttons-and-visibility-restrictions), or a [chat command](#chat-commands) action | `username`, `userId`, `privileged`, `buttonId`, `payload` (if set), and `source` (`participantMenu`, `chatMsg`, or `chatCommands`)   |
 | `sp.resync`      | The canvas was replaced and your bot had a [menu](#menus), [memory](#memory), or [chat commands](#chat-commands)                | `reason` (`cleared`, `restored`, or `restarted`)                                                                                      |
 
 Every trigger also contains `type`, `room`, `timestamp`, and `directUrl`, which describe the hook itself rather than
@@ -112,7 +112,7 @@ separate request instead: see [Sending actions outside a hook](#sending-actions-
 
 A response that misses the deadline is discarded, not retried. The only retries happen as part of optimistic
 concurrency for [memory](#memory): if an answer writes memory that has changed in the meantime, none of the answer is
-applied and the trigger comes again with the new memory — at most three attempts, with the same `triggerId` and an
+applied and the trigger is retried with the new memory — at most three attempts, with the same `triggerId` and an
 incremented `attempt`.
 
 ### User IDs
@@ -127,6 +127,8 @@ Every chat trigger, `replyTo`, and `button.pressed` trigger include a `userId` f
 - **Length**: 10 characters today, but this is not part of the contract. Ensure your storage can accommodate longer IDs.
 - **Case-sensitive**: Always compare the whole string case-sensitively. Watch out for default database collations (like
   MySQL's `utf8mb4_general_ci`) that might silently treat `uAbC` and `uabc` as the same user.
+- **Not an address:** to restrict a message's visibility to specific users, use the `recipientKey` from their trigger,
+  not their `userId` (see [visibility restrictions](#chat-buttons-and-visibility-restrictions)).
 
 ### Privileged users
 
@@ -163,7 +165,7 @@ return [
 - **`visibleToPrivileged`** lists a command only for privileged users, and only they can press an action. Text can still
   be typed by anyone.
 
-The list belongs to the chat: clearing the canvas keeps it. Send it again on `sp.resync`, which comes to bots with
+The list belongs to the chat: clearing the canvas keeps it. Send it again on `sp.resync`, which is sent to bots with
 chat commands after a clear, a restore from the gallery, or a server restart that may have brought back an older list.
 Sending the same list again changes nothing, and an empty list removes it.
 
@@ -653,7 +655,7 @@ happened in the room since it sent them. The rest of the actions are still appli
 ### Atomicity
 
 The drawing actions of a request are applied together, in order, and nothing else happens in the room in between: not a
-person's line, and not a canvas clear. So they all land in the same drawing session. A few things are not
+person's line, and not a canvas clear. So they all apply to the same drawing session. A few things are not
 all-or-nothing, though:
 
 - **Missing targets are skipped**, as described above, and the rest of the actions still apply.
@@ -969,7 +971,7 @@ Each `MenuButton` has:
 
 When someone clicks a button in your menu, your bot receives a `button.pressed` trigger with `username`, `userId`,
 `buttonId`, and `payload` (if present), plus the room's `spSession` and `spMemory`. Its `source` is
-`{participantMenu: {}}`; buttons on chat messages ([below](#chat-buttons-and-messages-for-some)) come with
+`{participantMenu: {}}`; buttons on chat messages ([below](#chat-buttons-and-visibility-restrictions)) come with
 `{chatMsg: {messageId, localId}}`.
 
 - **Stale presses:** `payload` is the one attached to the button when the person clicked it, even if your bot has
@@ -999,7 +1001,7 @@ bot.on("sp.resync", (trigger) => {
 });
 ```
 
-## Chat buttons and messages for some
+## Chat buttons and visibility restrictions
 
 A chat message of your bot can have up to `MAX_CHAT_BUTTONS` (15) buttons, and their visibility can be restricted to
 certain users:
@@ -1015,7 +1017,7 @@ bot.on("chat.addressed", (trigger) => [
     {
         type: "chat.putMessage",
         text: "Your word is: banana",
-        visibleTo: [trigger.userId],
+        visibleTo: [trigger.recipientKey],
     },
 ]);
 
@@ -1032,14 +1034,24 @@ bot.on("button.pressed", (trigger) => {
 - **Pressing a button** triggers `button.pressed` with `source: {chatMsg: {messageId, localId}}`. Unlike menu buttons, a
   chat button's `payload` stays on the server, so `trigger.payload` always reflects the button's current payload when
   the press is processed.
-- **Updating or removing buttons:** putting the message again with its `localId` sets its text and buttons together;
-  `chat.setButtons` replaces only the buttons, and an empty list removes them. Clicks on removed buttons never reach
-  your bot — just be sure to give the message a `localId` when sending it so you can update or clear its buttons later.
-- **`visibleTo`** restricts who can see the message to a list of up to 64 user IDs. Recipients see an indicator that the
-  message isn't visible to everyone, and any reply to it is only visible to users who can see both messages.
+- **Updating or removing buttons:** sending `chat.putMessage` again with the same `localId` updates its text and buttons
+  together; `chat.setButtons` replaces only the buttons, and an empty list removes them. Clicks on removed buttons never
+  reach your bot — just be sure to give the message a `localId` when sending it so you can update or clear its buttons
+  later.
+- **`visibleTo`** restricts who can see the message to up to 64 people, by the `recipientKey` of a trigger each of them
+  started, not by user IDs. Recipients see an indicator that the message isn't visible to everyone, and any reply to it
+  is only visible to users who can see both messages.
+- **Recipient keys** are how a person agrees to hear from your bot privately: your bot can't write to someone only because
+  it knows their ID. A key is valid for 8 hours (`RECIPIENT_KEY_TTL_SECONDS`) in the room it came from.
+  Every trigger brings a fresh key, so keep the latest per `userId`. An expired key is ignored without an error, and the
+  message isn't shown to the desired user.
+- **Reaching someone whose key may be stale:** ask in public with a button, and answer the press privately. For
+  example, post "@Alice, your turn to draw" with a "Show my word" button, and whisper the word when she presses it;
+  or start each round with "Still playing? [I'm in]" and whisper only to those who press. Everyone can see that a
+  private message follows, and the word shows up when Alice is ready for it.
 - **`visibleToPrivileged: true`** shows the message to [privileged users](#privileged-users), with the same indicator:
-  only to them, or to them besides those in `visibleTo`. On a button, it shows that button only to privileged users
-  among those who see the message, and only they can press it. Buttons have no indicators.
+  either only to them, or to them in addition to users in `visibleTo`. On a button, it shows that button only to
+  privileged users among those who see the message, and only they can press it. Buttons have no indicators.
 - **Chat outlives the canvas:** Clearing or restoring the canvas (`sp.resync`) leaves your messages and their buttons
   intact. For a game, the simplest approach is to end it on `sp.resync`: announce it in chat and clear the game's
   buttons.

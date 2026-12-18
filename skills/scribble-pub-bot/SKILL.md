@@ -18,6 +18,7 @@ Use this checklist when designing, implementing, or debugging a bot on [scribble
 - **Button sources**: `button.pressed` fires for participant menu (`source.participantMenu`), chat message buttons (`source.chatMsg`), and chat command actions (`source.chatCommands`).
 - **Privileged users**: `trigger.privileged === true` is evaluated per trigger; never cache it permanently.
 - **User IDs**: Key per-user storage on `userId` (case-sensitive, arbitrary length, prefix `u`/`g`/`b`), never `username`.
+- **Private messages**: `visibleTo` takes the `recipientKey` of a trigger the person started, not `userId`. Keys last 8 hours; to reach someone later, ask publicly with a button and send the "private" message in the answer to the press.
 
 ## 2. State Persistence, Restarts & Gallery Reverts ("Don't Forget")
 

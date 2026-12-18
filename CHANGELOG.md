@@ -4,7 +4,7 @@ All notable changes to this project are documented here.
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-**While the version is below `1.0.0`, breaking changes may land in any minor release**.
+**While the version is below `1.0.0`, breaking changes may be introduced in any minor release**.
 
 Because this package is also the reference implementation of the Bot API, each release provides API changes as well to
 help developing custom clients.
@@ -18,9 +18,9 @@ Supported iOS app version: 1.1.
 #### New
 
 - **`chat.putMessage` edits.** `chat.putMessage` is the new name of `chat.addMessage`, which is still accepted as the
-  same action. Putting a `localId` the bot already used changes that message instead of being dropped: its `text`
-  and `buttons` become what the action says (no `buttons` removes them), while who sees it and what it replies to
-  stay as they were. Putting it unchanged has no effect, so retries stay safe.
+  same action. Reusing an existing `localId` edits that message instead of being dropped: its `text` and `buttons` are
+  updated (omitting `buttons` removes them), while its visibility and reply target stay unchanged. Resending it with the
+  same content is a no-op, so retries stay safe.
 - **Restricted layers.** `drawRefs` and `modRefs` on `sp.putLayer` specify who besides the bot may draw on the layer
   (or move lines onto it) and who may change its frames in the UI, by user IDs as the bot gets them in triggers, at most
   `MAX_LAYER_REFS` (64) each. Every put sets both: without `drawRefs` (or with `null`), a layer is open to everyone,
@@ -35,16 +35,20 @@ Supported iOS app version: 1.1.
   button: it comes as `button.pressed` with `source: {chatCommands: {}}` and the command's `payload`, and posts nothing.
   A command with `text` puts it into the input after a mention of the bot, where `‹placeholders›` are selected one by
   one with Tab. `visibleToPrivileged` lists a command only for privileged users. The list belongs to the chat, so
-  clearing the canvas keeps it. `sp.resync` also comes to bots with chat commands, to send them again.
-- **Messages for some.** Optional `visibleTo` on `chat.putMessage` whitelists who can see the message, by user IDs as
-  the bot receives them. They see a badge meaning that it's visible only to them.
+  clearing the canvas keeps it. `sp.resync` is also sent to bots with chat commands so they can re-register them.
+- **Visibility restrictions.** Optional `visibleTo` on `chat.putMessage` restricts who can see the message, using
+  recipient keys:
+  `chat.addressed` and `button.pressed` contain a `recipientKey` for the user who triggered them, valid for 8 hours
+  (`RECIPIENT_KEY_TTL_SECONDS`) in that room. They see a badge meaning that it's visible only to them. An expired
+  key is ignored without an error: if it was the only one, no one sees the message. A key that isn't the bot's own for
+  the room rejects the whole answer (400 for a standalone request).
 - **`sp.clear`** clears the canvas if it's still on `session`, given the bot has the clearing permission and the
   clearing timer allows it. It's applied after the request's drawing.
 - **`source` on `button.pressed`:** where the button was, `{participantMenu: {}}` or `{chatMsg: {messageId, localId}}`.
 - **Privileged users.** `chat.addressed` and `button.pressed` contain `privileged: true` when the user has the new
   "Bots: privileged user" room permission. Your bot decides what it allows them. `visibleToPrivileged` on `chat.putMessage`
-  shows the message to them (with the badge), besides anyone in `visibleTo`, and on a chat button shows that button only
-  to them.
+  shows the message to them (with the badge), in addition to anyone in `visibleTo`, and on a chat button shows that
+  button only to them.
 
 #### Changed
 
@@ -59,6 +63,7 @@ Supported iOS app version: 1.1.
   `MAX_LAYER_REFS`.
 - **Chat buttons:** `PutMessagePayload.buttons`, `PutMessagePayload.visibleTo`, `SetButtonsAction`, `ChatButton`,
   `ButtonSource`, `ButtonPressedTrigger.source`.
+- **Recipient keys:** `ChatTriggerBase.recipientKey`, `ButtonPressedTrigger.recipientKey` (required) and `RECIPIENT_KEY_TTL_SECONDS`.
 - **`chat.putMessage`:** `PutMessageAction` and `PutMessagePayload`. `AddMessageAction` and `AddMessagePayload` are
   deprecated.
 - **Privileged users:** `ChatTriggerBase.privileged`, `ButtonPressedTrigger.privileged`,
@@ -178,7 +183,7 @@ fire-and-forget. See [Drawing](packages/bot-sdk/README.md#drawing) for the guide
     - `sp.checkSession` — cancels the request's whole drawing, silently, unless the room is still on the given
       `currentSession`, e.g., after a canvas clear. It must come before the other `sp.*` actions.
 - **Atomic requests:** a request's drawing actions are applied together, in order, with nothing else in between, so
-  they all land in the same drawing session.
+  they all apply to the same drawing session.
 - **Local IDs identify the whole drawing.** They are required on all drawing actions (from 1 to `MAX_LOCAL_ID`),
   scoped by the bot and the drawing session.
     - A frame to draw on is either `frameLocalId`, the bot's own ID for it, or `frameId`, its global ID: `0` and `1` for

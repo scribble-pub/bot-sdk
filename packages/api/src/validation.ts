@@ -17,6 +17,9 @@ import {
     type SupportedTriggerType,
 } from "./schemas.js"
 
+// A trigger's recipientKey: "<userId>.<expiry>.<mac>". The server checks the rest.
+const RECIPIENT_KEY_PATTERN = /^(?=.{1,160}$)[A-Za-z0-9]+\.[0-9a-z]+\.[A-Za-z0-9]+$/
+
 const baseFields = {
     room: z.string(),
     timestamp: z.number(),
@@ -44,6 +47,7 @@ const chatFields = {
     ...contextFields,
     username: z.string(),
     userId: z.string(),
+    recipientKey: z.string(),
     privileged: z.boolean().optional(),
     messageId: z.number(),
     text: z.string(),
@@ -73,6 +77,7 @@ const ButtonPressedTriggerSchema = z.looseObject({
     type: z.literal("button.pressed"),
     username: z.string(),
     userId: z.string(),
+    recipientKey: z.string(),
     privileged: z.boolean().optional(),
     buttonId: z.string(),
     payload: z.json().optional(),
@@ -175,7 +180,14 @@ const PutMessageActionSchema = z.looseObject({
     localId: localIdField,
     replyTo: ReplyTargetSchema.optional(),
     visibleTo: z
-        .array(z.string().regex(/^[A-Za-z0-9]{1,64}$/, "a user ID as the bot gets it"))
+        .array(
+            z
+                .string()
+                .regex(
+                    RECIPIENT_KEY_PATTERN,
+                    "a recipient key from a trigger (recipientKey), not a user ID",
+                ),
+        )
         .min(1)
         .max(MAX_LAYER_REFS)
         .optional(),
