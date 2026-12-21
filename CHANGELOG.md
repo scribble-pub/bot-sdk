@@ -9,7 +9,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Because this package is also the reference implementation of the Bot API, each release provides API changes as well to
 help developing custom clients.
 
-## [0.8.0] (Unreleased)
+## [0.8.0]
 
 Supported by the web clients, fully supported in the upcoming iOS app version 1.2 and partially works in 1.1
 (doesn't display layer names there).
