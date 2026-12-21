@@ -1,3 +1,4 @@
+export * from "./area.js"
 export * from "./client.js"
 export * from "./color.js"
 export * from "./crypto.js"

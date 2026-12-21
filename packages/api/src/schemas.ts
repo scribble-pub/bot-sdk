@@ -83,6 +83,32 @@ export const MAX_CHAT_COMMANDS = 20
 export const MAX_CHAT_COMMAND_TEXT = 500
 
 /**
+ * Width and height of the logical canvas area grid (12×12 divides cleanly into halves, thirds,
+ * quarters, and a half-size center).
+ */
+export const AREA_GRID_SIZE = 12
+
+/**
+ * The most candidate areas a single {@link ClaimAreaPayload} can list.
+ */
+export const MAX_AREA_PREFERENCES = 64
+
+/**
+ * Default lifetime of an area claim in seconds (30 minutes).
+ */
+export const DEFAULT_AREA_CLAIM_TTL_SECONDS = 30 * 60
+
+/**
+ * Shortest allowed {@link ClaimAreaPayload.ttlSeconds} (1 second).
+ */
+export const MIN_AREA_CLAIM_TTL_SECONDS = 1
+
+/**
+ * Longest allowed {@link ClaimAreaPayload.ttlSeconds} (8 hours).
+ */
+export const MAX_AREA_CLAIM_TTL_SECONDS = 8 * 60 * 60
+
+/**
  * The ID of the default foreground layer, `fg` in the UI. Every drawing session starts with it.
  *
  * People can't change or remove the default layers, so both their IDs are fixed. The IDs of their single frames are
@@ -1644,4 +1670,114 @@ export interface GetLogoOptions {
      * nobody has drawn on the logo since, saving bandwidth.
      */
     ifNoneMatch?: string
+}
+
+/**
+ * A rectangle on the {@link AREA_GRID_SIZE}×{@link AREA_GRID_SIZE} (12×12) logical canvas grid.
+ *
+ * Advisory ("gentleman's agreement") coordination: claiming an area reserves it against other
+ * cooperating bots for the current drawing session without restricting drawing itself.
+ */
+export type Area = {
+    /** Left column, integer in `0..11`. */
+    x: number
+
+    /** Top row, integer in `0..11`. */
+    y: number
+
+    /** Width in grid cells, integer in `1..(12 - x)`. */
+    w: number
+
+    /** Height in grid cells, integer in `1..(12 - y)`. */
+    h: number
+}
+
+/**
+ * An active area claim held by a bot in the room's current drawing session.
+ */
+export type ClaimedArea = Area & {
+    /**
+     * `true` if this claim belongs to your bot; omitted for other bots' claims.
+     */
+    mine?: true | undefined
+
+    /**
+     * When the claim expires, in seconds since the Unix epoch.
+     */
+    expiresAt: number
+}
+
+/**
+ * Request body for `POST /api/v0/room/{room}/scratchpad/area`.
+ *
+ * The server atomically grants the first area in {@link areas} that does not overlap any other
+ * bot's active claim in the current drawing session. Re-claiming replaces your bot's own claim
+ * (or leaves it intact if none of the new candidates fit).
+ */
+export type ClaimAreaPayload = {
+    /**
+     * Candidate areas in order of preference (1 to {@link MAX_AREA_PREFERENCES}).
+     */
+    areas: Area[]
+
+    /**
+     * If given, the claim fails with 409 Conflict unless the room is still on this drawing session.
+     */
+    session?: number | undefined
+
+    /**
+     * How long the claim should stay active, in seconds (between {@link MIN_AREA_CLAIM_TTL_SECONDS}
+     * and {@link MAX_AREA_CLAIM_TTL_SECONDS}; defaults to {@link DEFAULT_AREA_CLAIM_TTL_SECONDS}).
+     */
+    ttlSeconds?: number | undefined
+}
+
+/**
+ * Response body of `POST /api/v0/room/{room}/scratchpad/area`.
+ */
+export type ClaimAreaResponse = {
+    /**
+     * The room's current drawing session.
+     */
+    spSession: number
+
+    /**
+     * The first candidate area that was free, or `null` if all candidates overlapped existing claims.
+     */
+    granted: Area | null
+
+    /**
+     * When the granted claim expires, in seconds since the Unix epoch. Omitted when `granted` is `null`.
+     */
+    expiresAt?: number | undefined
+
+    /**
+     * All currently occupied areas in this drawing session (including the newly granted one, if any).
+     */
+    occupied: ClaimedArea[]
+}
+
+/**
+ * Options for releasing your bot's claimed area (`DELETE /api/v0/room/{room}/scratchpad/area`).
+ */
+export type ReleaseAreaOptions = {
+    /**
+     * If given, releases the claim only if the room is still on this drawing session.
+     */
+    session?: number | undefined
+}
+
+/**
+ * Response body of `GET /api/v0/room/{room}/scratchpad/areas`.
+ */
+export type ListAreasResponse = {
+    /**
+     * The room's current drawing session.
+     */
+    spSession: number
+
+    /**
+     * All currently active area claims in this drawing session.
+     */
+    areas: ClaimedArea[]
 }

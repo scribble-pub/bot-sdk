@@ -1,10 +1,14 @@
 import { z } from "zod"
 import {
     type Action,
+    AREA_GRID_SIZE,
+    type ClaimAreaPayload,
     type HookRequest,
     type HookResponse,
     type IncomingTrigger,
     MAX_ACTIONS,
+    MAX_AREA_CLAIM_TTL_SECONDS,
+    MAX_AREA_PREFERENCES,
     MAX_BOT_GRANTS,
     MAX_CHAT_BUTTONS,
     MAX_CHAT_COMMAND_TEXT,
@@ -15,6 +19,7 @@ import {
     MAX_MENU_BUTTONS,
     MAX_MENU_PAYLOAD_BYTES,
     MAX_PAYLOAD_BYTES,
+    MIN_AREA_CLAIM_TTL_SECONDS,
     type RegisterWebhookPayload,
     type SupportedTriggerType,
 } from "./schemas.js"
@@ -591,6 +596,61 @@ export function parseRegisterWebhookPayload(
     data: unknown,
 ): { success: true; data: RegisterWebhookPayload } | { success: false; errors: ValidationError[] } {
     const result = RegisterWebhookPayloadSchema.safeParse(data)
+    return result.success
+        ? { success: true, data: result.data }
+        : { success: false, errors: toValidationErrors(result.error.issues) }
+}
+
+const AreaSchema = z
+    .object({
+        x: z
+            .number()
+            .int()
+            .min(0)
+            .max(AREA_GRID_SIZE - 1),
+        y: z
+            .number()
+            .int()
+            .min(0)
+            .max(AREA_GRID_SIZE - 1),
+        w: z.number().int().min(1).max(AREA_GRID_SIZE),
+        h: z.number().int().min(1).max(AREA_GRID_SIZE),
+    })
+    .superRefine((area, ctx) => {
+        if (area.x + area.w > AREA_GRID_SIZE) {
+            ctx.addIssue({
+                code: "custom",
+                path: ["w"],
+                message: `x + w must not exceed ${AREA_GRID_SIZE}`,
+            })
+        }
+        if (area.y + area.h > AREA_GRID_SIZE) {
+            ctx.addIssue({
+                code: "custom",
+                path: ["h"],
+                message: `y + h must not exceed ${AREA_GRID_SIZE}`,
+            })
+        }
+    })
+
+const ClaimAreaPayloadSchema: z.ZodType<ClaimAreaPayload> = z.object({
+    areas: z.array(AreaSchema).min(1).max(MAX_AREA_PREFERENCES),
+    session: z.number().int().min(0).optional(),
+    ttlSeconds: z
+        .number()
+        .int()
+        .min(MIN_AREA_CLAIM_TTL_SECONDS)
+        .max(MAX_AREA_CLAIM_TTL_SECONDS)
+        .optional(),
+})
+
+/**
+ * Validates a claim-area request before it is sent to the platform.
+ */
+export function parseClaimAreaPayload(
+    data: unknown,
+): { success: true; data: ClaimAreaPayload } | { success: false; errors: ValidationError[] } {
+    const result = ClaimAreaPayloadSchema.safeParse(data)
     return result.success
         ? { success: true, data: result.data }
         : { success: false, errors: toValidationErrors(result.error.issues) }

@@ -1,6 +1,6 @@
 ---
 name: scribble-pub-bot
-description: Build and harden scribble.pub bots with @scribble-pub/bot-sdk — covers hooks, canvas drawing, sp.setMemory optimistic concurrency, memoryRev, sp.resync, restart & gallery-revert recovery, chat commands/buttons, and validation pitfalls.
+description: Build and harden scribble.pub bots with @scribble-pub/bot-sdk — covers hooks, canvas drawing, localId-first updates, canvas area claiming (gentleman's agreement), sp.setMemory optimistic concurrency, memoryRev, sp.resync, restart & gallery-revert recovery, chat commands/buttons, and validation pitfalls.
 ---
 
 # Building Resilient scribble.pub Bots (`@scribble-pub/bot-sdk`)
@@ -58,6 +58,9 @@ Never rely on `(room, spSession)` alone in your DB:
   - Put `sp.setMemory` in the **last** chunk so a failed earlier chunk never advances memory ahead of the canvas.
 
 ## 4. Drawing, Local IDs, Quotes & Validation Gotchas
+
+- **Prefer stored `localId`s over `getScratchpadState`**: `sp.putLayer`, `sp.removeLayer`, `sp.putObject`, `sp.removeObject`, `sp.setPlayhead`, and `sp.setView` all target your bot's own `localId` / `frameLocalId` directly (and `animationGroupLocalId` groups your layers without global IDs). **Do not call `bot.getScratchpadState(room)`** on every turn when you can track your own `localId`s in `spMemory` or your DB — reserve it for inspecting others' drawings, recovering after a bot restart/desync, or reading `state.memoryRev` for standalone `sendActions`.
+- **Canvas area claiming (gentleman's agreement)**: Use `bot.claimArea(room, [AREAS.TOP_LEFT, AREAS.TOP_RIGHT, ...], { session: trigger.spSession })` + `areaToBounds(granted)` to avoid drawing over other cooperating bots on the `12×12` grid, and call `bot.releaseArea(room)` when done. It is **strictly advisory** (no server-side clipping; people and non-cooperating bots can still draw anywhere). Bookings belong to the drawing session (preserved across server restarts, cleared on clear/restore) and are automatically dropped on TTL expiry, failed webhook triggers, or draw-access revocation. Privileged users can inspect bookings in chat with `/areas`.
 
 - **Strict JSON (`z.json()`)**: Strip `undefined` keys (e.g. `JSON.parse(JSON.stringify(obj))`) before placing objects into `sp.setMemory` or button `payload`; keys with value `undefined` fail SDK Zod validation.
 - **Drawing permissions**: Filled polygons (`lineWidth: 0`) and `lineWidth > 2.5` require the room's fill permission (otherwise the entire request fails with `403`). Keep lines `<= 2.5` for universal compatibility.

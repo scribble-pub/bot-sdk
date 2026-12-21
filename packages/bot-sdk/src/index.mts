@@ -1,14 +1,18 @@
 import type {
     Action,
+    Area,
     ButtonPressedTrigger,
     ChatAddressedTrigger,
+    ClaimAreaResponse,
     ErrorResponse,
     GetLogoOptions,
     GetScratchpadPreviewOptions,
     GetScratchpadStateOptions,
     GrantRevokedTrigger,
     IncomingTrigger,
+    ListAreasResponse,
     PlayerMessagesTrigger,
+    ReleaseAreaOptions,
     ScratchpadStateResponse,
     SpResyncTrigger,
     SupportedTriggerType,
@@ -16,6 +20,7 @@ import type {
     TriggerBase,
 } from "@scribble-pub/api"
 import {
+    parseClaimAreaPayload,
     parseHookRequest,
     parseHookResponse,
     parseRegisterWebhookPayload,
@@ -31,6 +36,8 @@ export type {
     AddMessageAction,
     AddMessagePayload,
     AnimationMode,
+    Area,
+    AreaBounds,
     BotGrant,
     ButtonPressedTrigger,
     ButtonSource,
@@ -39,6 +46,9 @@ export type {
     ChatCommand,
     ChatTriggerBase,
     CheckSessionAction,
+    ClaimAreaPayload,
+    ClaimAreaResponse,
+    ClaimedArea,
     ClearAction,
     ErrorResponse,
     GetLogoOptions,
@@ -51,6 +61,7 @@ export type {
     IncomingTrigger,
     Json,
     LayerPosition,
+    ListAreasResponse,
     MenuButton,
     OutboundReplyTarget,
     PlayerMessage,
@@ -62,6 +73,7 @@ export type {
     PutObjectAction,
     PutObjectPayload,
     RegisterWebhookPayload,
+    ReleaseAreaOptions,
     ReleaseGrantsAction,
     RemoveLayerAction,
     RemoveObjectAction,
@@ -90,12 +102,19 @@ export type {
     ValidationError,
 } from "@scribble-pub/api"
 export {
+    AREA_GRID_SIZE,
+    AREAS,
+    areasOverlap,
+    areaToBounds,
     BACKGROUND_FRAME_ID,
     BACKGROUND_LAYER_ID,
     BOT_GRANT_TTL_SECONDS,
+    DEFAULT_AREA_CLAIM_TTL_SECONDS,
     FOREGROUND_FRAME_ID,
     FOREGROUND_LAYER_ID,
     MAX_ACTIONS,
+    MAX_AREA_CLAIM_TTL_SECONDS,
+    MAX_AREA_PREFERENCES,
     MAX_BOT_GRANTS,
     MAX_CHAT_BUTTONS,
     MAX_CHAT_COMMAND_TEXT,
@@ -107,6 +126,7 @@ export {
     MAX_MENU_BUTTONS,
     MAX_MENU_PAYLOAD_BYTES,
     MAX_PAYLOAD_BYTES,
+    MIN_AREA_CLAIM_TTL_SECONDS,
     quoteRange,
     rgbaToComponents,
     rgbaToHex,
@@ -313,13 +333,82 @@ class ScribblePubBot {
             this.client.sendActions(origin, room, parsed.data),
         )
 
-        if (res.redirected) {
-            const servedBy = new URL(res.url).origin
-            if (servedBy !== origin) {
-                this.roomInstanceMap.set(key, servedBy)
-            }
-        }
+        this.updateRoomOrigin(key, origin, res)
         await this.assertOk("send actions", res)
+    }
+
+    /**
+     * Atomically claims the first free preferred canvas area in the room's current drawing session.
+     *
+     * Areas live on a 12×12 logical grid ({@link AREAS} provides common presets like `TOP_LEFT` and
+     * `CENTER`, and {@link areaToBounds} converts a granted area to canvas coordinates). Claims are
+     * advisory ("gentleman's agreement"), automatically clear on a new drawing session, and expire
+     * after `ttlSeconds` (default 30 minutes).
+     *
+     * @throws {ScribblePubValidationError} if `room` or the claim parameters fail validation.
+     * @throws {ScribblePubApiError} if the platform rejects the request (e.g., 409 on session mismatch).
+     */
+    async claimArea(
+        room: string,
+        areas: Area[],
+        options?: { session?: number | undefined; ttlSeconds?: number | undefined },
+    ): Promise<ClaimAreaResponse> {
+        const key = this.assertRoom(room)
+        const parsed = parseClaimAreaPayload({
+            areas,
+            ...(options?.session !== undefined ? { session: options.session } : {}),
+            ...(options?.ttlSeconds !== undefined ? { ttlSeconds: options.ttlSeconds } : {}),
+        })
+        if (!parsed.success) {
+            const [first] = parsed.errors
+            throw new ScribblePubValidationError(
+                `invalid area claim: ${first ? `${first.path} ${first.message}` : "invalid format"}`,
+                parsed.errors,
+            )
+        }
+
+        const origin = this.roomInstanceMap.get(key) ?? this.client.baseUrl
+        const res = await this.send("claim area", () =>
+            this.client.claimArea(origin, room, parsed.data),
+        )
+        this.updateRoomOrigin(key, origin, res)
+        await this.assertOk("claim area", res)
+
+        return await res.json()
+    }
+
+    /**
+     * Releases your bot's claimed canvas area in the room.
+     *
+     * @throws {ScribblePubValidationError} if `room` fails validation.
+     * @throws {ScribblePubApiError} if the platform rejects the request.
+     */
+    async releaseArea(room: string, options?: ReleaseAreaOptions): Promise<void> {
+        const key = this.assertRoom(room)
+        const origin = this.roomInstanceMap.get(key) ?? this.client.baseUrl
+        const res = await this.send("release area", () =>
+            this.client.releaseArea(origin, room, options),
+        )
+        this.updateRoomOrigin(key, origin, res)
+        await this.assertOk("release area", res)
+    }
+
+    /**
+     * Lists all currently claimed canvas areas in the room's current drawing session.
+     *
+     * @throws {ScribblePubValidationError} if `room` fails validation.
+     * @throws {ScribblePubApiError} if the platform rejects the request.
+     */
+    async getClaimedAreas(room: string): Promise<ListAreasResponse> {
+        const key = this.assertRoom(room)
+        const origin = this.roomInstanceMap.get(key) ?? this.client.baseUrl
+        const res = await this.send("get claimed areas", () =>
+            this.client.getClaimedAreas(origin, room),
+        )
+        this.updateRoomOrigin(key, origin, res)
+        await this.assertOk("get claimed areas", res)
+
+        return await res.json()
     }
 
     /**
@@ -427,6 +516,18 @@ class ScribblePubBot {
         return {
             image: await res.arrayBuffer(),
             etag: res.headers.get("etag") ?? undefined,
+        }
+    }
+
+    /**
+     * Updates the cached root instance origin when a request followed a 307 redirect.
+     */
+    private updateRoomOrigin(key: string, origin: string, res: Response): void {
+        if (res.redirected) {
+            const servedBy = new URL(res.url).origin
+            if (servedBy !== origin) {
+                this.roomInstanceMap.set(key, servedBy)
+            }
         }
     }
 

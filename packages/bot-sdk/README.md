@@ -1153,6 +1153,52 @@ and your bot continues receiving those players' messages until they revoke the g
 Grants also survive canvas clears and restores, so if your game depends on the canvas, end it and release its grants on
 `sp.resync`.
 
+## Canvas areas (cooperating with other bots)
+
+When several bots run in the same room, they can avoid drawing over each other's games or widgets by booking a region on
+a **`12×12` logical grid** (`AREA_GRID_SIZE`).
+
+> [!IMPORTANT]
+> **Canvas areas are strictly a gentleman's agreement.** Claiming an area only coordinates with other bots that opt in
+> to the same API—the platform does **not** clip or block drawing outside your claimed area, and people or
+> non-cooperating bots can still draw anywhere on the canvas.
+
+A `12×12` grid divides evenly by 2, 3, and 4, so halves, thirds, quarters, half-size corners, and a half-size center all
+land on exact grid lines (`AREAS` provides the common presets: `FULL`, `CENTER`, `TOP_LEFT`, `TOP_RIGHT`, `BOTTOM_LEFT`,
+`BOTTOM_RIGHT`, `TOP_HALF`, `BOTTOM_HALF`, `LEFT_HALF`, `RIGHT_HALF`, and you can pass any `{ x, y, w, h }` rectangle
+within `0..12`).
+
+Pass your preferred placements in order; the server atomically grants the first one that doesn't overlap another bot's
+active booking:
+
+```typescript
+import ScribblePubBot, { AREAS, areaToBounds } from "@scribble-pub/bot-sdk";
+
+const { granted, occupied } = await bot.claimArea(
+    trigger.room,
+    [AREAS.TOP_LEFT, AREAS.TOP_RIGHT, AREAS.BOTTOM_LEFT, AREAS.BOTTOM_RIGHT],
+    { session: trigger.spSession },
+);
+
+if (!granted) {
+    // All four corners are taken; inspect `occupied` or tell the user the canvas is busy.
+    return [{ type: "chat.putMessage", text: "No free corner right now!" }];
+}
+
+const { x, y, width, height } = areaToBounds(granted); // defaults to 1000×700 canvas
+```
+
+- **Atomic fallback & renewal:** calling `claimArea` again ignores your bot's own existing booking and replaces it only
+  if one of the new candidates fits (otherwise your existing booking stays intact).
+- **Session-scoped & restart-safe:** bookings are attached to the drawing session—they survive server restarts via
+  scratchpad backups, and are cleared automatically on a canvas clear or gallery restore. Passing `session` fails with
+  `409 Conflict` if the canvas was replaced in the meantime.
+- **Automatic cleanup:** bookings expire after `ttlSeconds` (default 30 minutes, max 8 hours), and are also dropped
+  automatically if your bot's webhook trigger fails or its drawing permission in the room is revoked. Still, call
+  `bot.releaseArea(room)` as soon as your game or drawing finishes so other bots can use the space right away.
+- **Inspecting the board:** bots can call `bot.getClaimedAreas(room)` to see all active bookings (`mine: true` marks
+  your own), and privileged users (`Bots: privileged user`) can check occupied segments in chat with `/areas`.
+
 ## The scratchpad preview
 
 `getScratchpadPreviewImage` returns the scratchpad's raster preview as a PNG — the same image the big room list shows in

@@ -1,9 +1,13 @@
 import type {
+    ClaimAreaPayload,
+    ClaimAreaResponse,
     GetLogoOptions,
     GetScratchpadPreviewOptions,
     GetScratchpadStateOptions,
     HookResponse,
+    ListAreasResponse,
     RegisterWebhookPayload,
+    ReleaseAreaOptions,
     ScratchpadStateResponse,
 } from "./schemas.js"
 
@@ -102,6 +106,48 @@ export class ScribblePubClient {
     }
 
     /**
+     * Atomically claims the first free preferred canvas area in the room's current drawing session.
+     *
+     * Served by the room's root instance; hitting a replica returns a 307 Temporary Redirect
+     * (with encrypted credentials) just like {@link sendActions}.
+     *
+     * Calls `POST /api/v0/room/{room}/scratchpad/area`
+     */
+    async claimArea(
+        url: string,
+        room: string,
+        payload: ClaimAreaPayload,
+    ): Promise<TypedResponse<ClaimAreaResponse>> {
+        return await this.post(
+            `${url}/api/v0/room/${encodeURIComponent(room)}/scratchpad/area`,
+            payload,
+        )
+    }
+
+    /**
+     * Releases your bot's claimed canvas area in the room.
+     *
+     * Served by the room's root instance; hitting a replica returns a 307 Temporary Redirect.
+     *
+     * Calls `DELETE /api/v0/room/{room}/scratchpad/area`
+     */
+    async releaseArea(url: string, room: string, options?: ReleaseAreaOptions): Promise<Response> {
+        const endpoint = `${url}/api/v0/room/${encodeURIComponent(room)}/scratchpad/area`
+        return await this.delete(this.withQuery(endpoint, options))
+    }
+
+    /**
+     * Lists all currently claimed canvas areas in the room's current drawing session.
+     *
+     * Served by the room's root instance; hitting a replica returns a 307 Temporary Redirect.
+     *
+     * Calls `GET /api/v0/room/{room}/scratchpad/areas`
+     */
+    async getClaimedAreas(url: string, room: string): Promise<TypedResponse<ListAreasResponse>> {
+        return await this.get(`${url}/api/v0/room/${encodeURIComponent(room)}/scratchpad/areas`)
+    }
+
+    /**
      * Fetches the site logo, drawn by the community pixel by pixel. See more at https://scribble.pub/docs/getting-started#logo-top-left.
      *
      * The body is a PNG, so read it with `arrayBuffer()` rather than `json()`.
@@ -170,7 +216,7 @@ export class ScribblePubClient {
     /**
      * Issues an authenticated POST. Returns the raw Response object.
      */
-    async post(url: string, body: unknown): Promise<Response> {
+    async post<T = unknown>(url: string, body: unknown): Promise<TypedResponse<T>> {
         return await fetch(url, {
             method: "POST",
             headers: {
@@ -178,6 +224,18 @@ export class ScribblePubClient {
                 Authorization: `Bearer ${this.token}`,
             },
             body: JSON.stringify(body),
+        })
+    }
+
+    /**
+     * Issues an authenticated DELETE. Returns the raw Response object.
+     */
+    async delete(url: string): Promise<Response> {
+        return await fetch(url, {
+            method: "DELETE",
+            headers: {
+                Authorization: `Bearer ${this.token}`,
+            },
         })
     }
 }

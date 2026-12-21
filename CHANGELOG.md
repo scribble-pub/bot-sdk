@@ -12,8 +12,7 @@ help developing custom clients.
 ## [0.8.0] (Unreleased)
 
 Supported by the web clients, fully supported in the upcoming iOS app version 1.2 and partially works in 1.1
-(displays an "outdated version" warning and doesn't recognize the `chat` grant provided for informational purposes;
-the grant itself works, though).
+(doesn't display layer names there).
 
 ### Server API
 
@@ -39,6 +38,21 @@ the grant itself works, though).
 - **`sp.setView` action:** moves users who granted `view` to a specific layer and optional frame. The last view set by
   your bot is remembered and re-applied when the user reconnects, until the canvas is cleared or restored.
 - **`bot.releaseGrants` action:** releases specific grants or all grants held by your bot in the room.
+- **Canvas area claiming (gentleman's agreement):** cooperative bots can reserve regions of the canvas on a `12×12`
+  logical grid (`AREA_GRID_SIZE`) so games and widgets don't draw on top of each other. This is strictly an **advisory
+  gentleman's agreement**—the server does not clip or reject drawing outside a claimed area, and people or
+  non-cooperating bots are unaffected.
+  - `POST /api/v0/room/{room}/scratchpad/area` atomically grants the first non-overlapping area from an ordered list of
+    preferences (up to `MAX_AREA_PREFERENCES` = 64), optionally guarded by `session` (409 on mismatch) and `ttlSeconds`
+    (default 30 minutes, max 8 hours). Re-claiming replaces your bot's own booking (keeping it intact if none of the new
+    candidates fit). Requires `sp.draw` permission; served by the root instance (307 redirect from replicas).
+  - `DELETE /api/v0/room/{room}/scratchpad/area` (optional `?session=`) releases your bot's booking.
+  - `GET /api/v0/room/{room}/scratchpad/areas` lists all currently occupied areas (marking your bot's own with
+    `mine: true`).
+  - Bookings belong to the drawing session (preserved in scratchpad backups across server restarts, cleared on canvas
+    clear or gallery restore) and are automatically dropped if the bot's webhook trigger fails or its draw access is
+    revoked.
+  - Privileged users (`Bots: privileged user`) can inspect currently occupied areas in chat with `/areas`.
 
 ### SDK
 
@@ -48,6 +62,10 @@ the grant itself works, though).
   `GrantRevokedTrigger`, `SetViewAction`, `ReleaseGrantsAction`), plus `MAX_BOT_GRANTS` and `BOT_GRANT_TTL_SECONDS`.
 - **Custom layer names:** `PutLayerPayload.name`, `ScratchpadLayerMessage.name`, `ScratchpadLayer.name`, and
   `MAX_LAYER_NAME` (40), validated locally in `PutLayerAction`.
+- **Canvas area claiming:** `bot.claimArea`, `bot.releaseArea`, `bot.getClaimedAreas`, raw client methods on
+  `ScribblePubClient`, grid presets (`AREAS`), helpers (`areasOverlap`, `areaToBounds`), local validation
+  (`parseClaimAreaPayload`), and constants (`AREA_GRID_SIZE`, `MAX_AREA_PREFERENCES`, `DEFAULT_AREA_CLAIM_TTL_SECONDS`,
+  `MIN_AREA_CLAIM_TTL_SECONDS`, `MAX_AREA_CLAIM_TTL_SECONDS`).
 
 ## [0.7.0]
 

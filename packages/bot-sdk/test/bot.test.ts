@@ -9,6 +9,7 @@ import type {
     ScratchpadObjectPayload,
 } from "../src/index.mjs"
 import ScribblePubBot, {
+    AREAS,
     BACKGROUND_FRAME_ID,
     FOREGROUND_LAYER_ID,
     MAX_ACTIONS,
@@ -1439,5 +1440,121 @@ describe("sendActions", () => {
             region.close()
             replica.close()
         }
+    })
+})
+
+describe("canvas area claiming", () => {
+    afterEach(() => {
+        vi.unstubAllGlobals()
+    })
+
+    it("claims, lists, and releases areas and caches 307 redirects", async () => {
+        const fetchMock = vi
+            .fn()
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                redirected: true,
+                url: `${AP}/api/v0/room/custom/scratchpad/area?et=secret`,
+                json: async () => ({
+                    spSession: 42,
+                    granted: AREAS.TOP_RIGHT,
+                    expiresAt: 1764591800,
+                    occupied: [
+                        { ...AREAS.TOP_LEFT, expiresAt: 1764591000 },
+                        { ...AREAS.TOP_RIGHT, mine: true, expiresAt: 1764591800 },
+                    ],
+                }),
+            })
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                redirected: false,
+                url: `${AP}/api/v0/room/custom/scratchpad/areas`,
+                json: async () => ({
+                    spSession: 42,
+                    areas: [{ ...AREAS.TOP_RIGHT, mine: true, expiresAt: 1764591800 }],
+                }),
+            })
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                redirected: false,
+                url: `${AP}/api/v0/room/custom/scratchpad/area?session=42`,
+            })
+        vi.stubGlobal("fetch", fetchMock)
+
+        const bot = new ScribblePubBot({ token: TOKEN })
+
+        const claimed = await bot.claimArea("custom", [AREAS.TOP_LEFT, AREAS.TOP_RIGHT], {
+            session: 42,
+            ttlSeconds: 1800,
+        })
+        expect(claimed.granted).toEqual(AREAS.TOP_RIGHT)
+        expect(fetchMock).toHaveBeenNthCalledWith(
+            1,
+            "https://scribble.pub/api/v0/room/custom/scratchpad/area",
+            expect.objectContaining({
+                method: "POST",
+                body: JSON.stringify({
+                    areas: [AREAS.TOP_LEFT, AREAS.TOP_RIGHT],
+                    session: 42,
+                    ttlSeconds: 1800,
+                }),
+            }),
+        )
+
+        const listed = await bot.getClaimedAreas("custom")
+        expect(listed.areas).toHaveLength(1)
+        expect(fetchMock).toHaveBeenNthCalledWith(
+            2,
+            `${AP}/api/v0/room/custom/scratchpad/areas`,
+            expect.objectContaining({
+                headers: expect.objectContaining({ Authorization: `Bearer ${TOKEN}` }),
+            }),
+        )
+
+        await bot.releaseArea("custom", { session: 42 })
+        expect(fetchMock).toHaveBeenNthCalledWith(
+            3,
+            `${AP}/api/v0/room/custom/scratchpad/area?session=42`,
+            expect.objectContaining({ method: "DELETE" }),
+        )
+    })
+
+    it("rejects invalid area claims locally before calling fetch", async () => {
+        const fetchMock = vi.fn()
+        vi.stubGlobal("fetch", fetchMock)
+
+        const bot = new ScribblePubBot({ token: TOKEN })
+
+        await expect(bot.claimArea("main", [])).rejects.toThrow(ScribblePubValidationError)
+        await expect(bot.claimArea("main", [{ x: 10, y: 0, w: 4, h: 4 }])).rejects.toThrow(
+            ScribblePubValidationError,
+        )
+        expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it("surfaces 409 session conflict as ScribblePubApiError", async () => {
+        const fetchMock = vi.fn().mockResolvedValueOnce({
+            ok: false,
+            status: 409,
+            statusText: "Conflict",
+            redirected: false,
+            url: "https://eu.scribble.pub/api/v0/room/main/scratchpad/area",
+            text: async () =>
+                JSON.stringify({
+                    error: "Conflict: the canvas session has changed",
+                    spSession: 43,
+                }),
+        })
+        vi.stubGlobal("fetch", fetchMock)
+
+        const bot = new ScribblePubBot({ token: TOKEN })
+
+        await expect(bot.claimArea("main", [AREAS.CENTER], { session: 42 })).rejects.toMatchObject({
+            name: "ScribblePubApiError",
+            status: 409,
+        })
     })
 })
