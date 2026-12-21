@@ -9,6 +9,7 @@ import {
     MAX_CHAT_BUTTONS,
     MAX_CHAT_COMMAND_TEXT,
     MAX_CHAT_COMMANDS,
+    MAX_LAYER_NAME,
     MAX_LAYER_REFS,
     MAX_MEMORY_BYTES,
     MAX_MENU_BUTTONS,
@@ -274,6 +275,7 @@ const PutLayerActionSchema = z
         playhead: z.number().min(0).lt(1).optional(),
         drawRefs: z.array(z.string().min(1).max(64)).max(MAX_LAYER_REFS).nullish(),
         modRefs: z.array(z.string().min(1).max(64)).max(MAX_LAYER_REFS).nullish(),
+        name: oneLine(MAX_LAYER_NAME).optional(),
     })
     .superRefine((action, ctx) => {
         if (action.animationGroup !== undefined && action.animationGroupLocalId !== undefined) {

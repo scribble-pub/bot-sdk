@@ -32,6 +32,9 @@ the grant itself works, though).
 - **Overlay layers:** `sp.putLayer` takes `position: {at: "overlay"}` and makes a layer that stays above all the others,
   so people can't draw over it (a game's drawer layer, a HUD). It needs the `sp.overlay` permission in the room; without
   it the layer is an ordinary one at the top. `sp.layer` has `overlay: true` on such layers.
+- **Custom layer names:** `sp.putLayer` takes an optional `name` (single-line, up to `MAX_LAYER_NAME` = 40 characters),
+  shown in the Layers panel alongside your bot's name. Omitting it keeps the layer's existing name (unnamed for a new
+  layer); passing `""` clears it. Named layers include `name` in `sp.layer`.
 - **`control.revoked` trigger:** fires when a user revokes a grant or when a grant expires.
 - **`sp.setView` action:** moves users who granted `view` to a specific layer and optional frame. The last view set by
   your bot is remembered and re-applied when the user reconnects, until the canvas is cleared or restored.
@@ -43,6 +46,8 @@ the grant itself works, though).
 
 - Types, validation, and `bot.on` handlers for grants (`BotGrant`, `Grant`, `PlayerMessagesTrigger`, `PlayerMessage`,
   `GrantRevokedTrigger`, `SetViewAction`, `ReleaseGrantsAction`), plus `MAX_BOT_GRANTS` and `BOT_GRANT_TTL_SECONDS`.
+- **Custom layer names:** `PutLayerPayload.name`, `ScratchpadLayerMessage.name`, `ScratchpadLayer.name`, and
+  `MAX_LAYER_NAME` (40), validated locally in `PutLayerAction`.
 
 ## [0.7.0]
 

@@ -45,6 +45,11 @@ export type ScratchpadLayer = {
     lastEventId: number
 
     /**
+     * The custom name set on this layer by a bot. Absent if unnamed.
+     */
+    name?: string | undefined
+
+    /**
      * Your bot's own ID for this layer. Present only on your bot's own layers.
      */
     localId?: number | undefined
@@ -353,6 +358,7 @@ export class ScratchpadState {
             layer.playhead = msg.playhead
             layer.animationGroup = msg.animationGroup
             layer.lastEventId = msg.lastEventId
+            layer.name = msg.name
             layer.localId = msg.localId
             layer.frameIdsByLocalId = msg.frameIdsByLocalId
             layer.animationGroupLocalId = msg.animationGroupLocalId
@@ -364,6 +370,7 @@ export class ScratchpadState {
                 playhead: msg.playhead,
                 animationGroup: msg.animationGroup,
                 lastEventId: msg.lastEventId,
+                name: msg.name,
                 localId: msg.localId,
                 frameIdsByLocalId: msg.frameIdsByLocalId,
                 animationGroupLocalId: msg.animationGroupLocalId,

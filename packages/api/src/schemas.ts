@@ -48,6 +48,11 @@ export const MAX_MEMORY_BYTES = 8 * 1024
 export const MAX_LAYER_REFS = 64
 
 /**
+ * The longest custom {@link PutLayerPayload.name}, in characters.
+ */
+export const MAX_LAYER_NAME = 40
+
+/**
  * How long a {@link ChatTriggerBase.recipientKey} stays valid, in seconds.
  */
 export const RECIPIENT_KEY_TTL_SECONDS = 8 * 60 * 60
@@ -1011,6 +1016,14 @@ export type PutLayerPayload = {
      * At most {@link MAX_LAYER_REFS} IDs.
      */
     modRefs?: string[] | null | undefined
+
+    /**
+     * A custom display name for the layer, shown in the Layers panel alongside your bot's name.
+     *
+     * Without it, a new layer has no custom name and an existing one keeps its name. Pass `""` to clear it.
+     * Single-line, at most {@link MAX_LAYER_NAME} characters.
+     */
+    name?: string | undefined
 }
 
 /**
@@ -1429,6 +1442,11 @@ export type ScratchpadLayerMessage = {
      * Absent on ordinary layers.
      */
     overlay?: boolean | undefined
+
+    /**
+     * The custom name set on this layer by a bot ({@link PutLayerPayload.name}). Absent if unnamed.
+     */
+    name?: string | undefined
 
     /**
      * The {@link PutLayerPayload.localId} your bot gave this layer.

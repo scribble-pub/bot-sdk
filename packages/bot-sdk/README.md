@@ -777,8 +777,12 @@ room, which the room's owner gives to the bot; without it, `overlay` makes an or
 below any overlay layers, `bottom` stays the bottom, and `above` or `below` an overlay layer makes an overlay layer
 too. Whether a layer is an overlay one is decided when it is created: putting it again doesn't change that.
 
+`name` gives your layer a custom display name (single-line, at most `MAX_LAYER_NAME` = 40 characters), shown in the
+Layers panel alongside your bot's name instead of the layer number. Without it, a new layer is unnamed and an existing
+one keeps its name; pass `""` to clear it. Named layers include `name` in `sp.layer` and `ScratchpadLayer`.
+
 Putting a layer that already exists replaces its frame program, its `drawRefs` and `modRefs` (given or not), and its
-`animationMode`, `animationGroup`/`animationGroupLocalId`, and `playhead` if given:
+`animationMode`, `animationGroup`/`animationGroupLocalId`, `playhead`, and `name` if given:
 
 - **It keeps its place.** `position` only places a new layer, so updates and retries never move it. Layers can't be
   reordered, by bots or people.
