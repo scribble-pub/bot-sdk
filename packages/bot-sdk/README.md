@@ -770,6 +770,13 @@ one, by its local ID if it's your own (`{at: "above", layerLocalId: 1}`) or by i
 (`{at: "below", layerId: FOREGROUND_LAYER_ID}`).
 Next to a layer that is no longer there, the layer goes on top.
 
+`{at: "overlay"}` makes an overlay layer: it stays above every other layer, and nobody can put a layer above it, so
+people can't draw over it. It is how a game keeps the drawer's layer on top, e.g. with `drawRefs` allowing only the
+drawer. The layer is marked `overlay: true` in `sp.layer`. Making overlay layers needs the `sp.overlay` permission in the
+room, which the room's owner gives to the bot; without it, `overlay` makes an ordinary layer at the `top`. `top` is
+below any overlay layers, `bottom` stays the bottom, and `above` or `below` an overlay layer makes an overlay layer
+too. Whether a layer is an overlay one is decided when it is created: putting it again doesn't change that.
+
 Putting a layer that already exists replaces its frame program, its `drawRefs` and `modRefs` (given or not), and its
 `animationMode`, `animationGroup`/`animationGroupLocalId`, and `playhead` if given:
 
@@ -1077,6 +1084,70 @@ bot.on("button.pressed", (trigger) => {
 - **Chat outlives the canvas:** Clearing or restoring the canvas (`sp.resync`) leaves your messages and their buttons
   intact. For a game, the simplest approach is to end it on `sp.resync`: announce it in chat and clear the game's
   buttons.
+
+## Grants: playing with people
+
+A menu button, chat button, or action chat command with `grants` asks the person pressing it to give your bot temporary
+permissions—for example, to join a game. The UI shows what the button requests before they press it, and the resulting
+`button.pressed` trigger includes `trigger.granted` with a `grantId` and the permissions that browser session has now
+granted:
+
+- **`view`**: lets your bot switch the layer and frame the player draws on using `sp.setView`. Because the platform
+  remembers this view across reconnects and reloads, remember to move players back when their turn ends.
+- **`chat`**: delivers the player's public chat messages via `chat.playerMessages`, even when they don't mention or
+  reply to your bot.
+
+If a player mentions or replies to your bot while `chat` is granted, the message arrives in both `chat.addressed` and
+`chat.playerMessages` with the same `messageId`. When message order matters (such as judging who guessed first), always
+handle guesses in `chat.playerMessages`, since a `chat.addressed` trigger can arrive ahead of an earlier queued player
+message.
+
+Each player message includes a `timestamp` (in seconds, from the server that accepted the message) and an optional
+`arrivedAt` (in milliseconds, from the server instance the player was connected to). While `arrivedAt` is closer to when
+the player actually hit Enter, server clocks can drift slightly between instances, so sorting by `arrivedAt` may
+disagree with `messageId`. You can use it to determine the winner, but if you see that this message arrived later,
+let users know what you were based on. (Or just use the message ID, to have the same order as everyone sees in the chat).
+
+If the server restarts, the messages that had no 200 confirmation from your bot will be resent. Some of them may be
+duplicates, so please handle scenario.
+
+A `chat.playerMessages` your bot refuses (an error or a status other than 200) is sent again up to three times, after 1, 5
+and 20 seconds, with the same `triggerId`, then dropped. Messages more than 15 minutes old are not sent at all.
+
+To request grants when a player joins, add `grants` to your join button—for example,
+`{ id: "join", label: "Join", grants: ["view", "chat"] }`:
+
+```typescript
+const players = new Map<string, string>() // userId -> grantId
+
+bot.on("button.pressed", (trigger) => {
+    if (trigger.buttonId === "join" && trigger.granted) {
+        players.set(trigger.userId, trigger.granted.grantId)
+    }
+    return []
+})
+
+bot.on("chat.playerMessages", (trigger) => {
+    const winner = trigger.messages.find((m) => m.text.trim().toLowerCase() === "cat")
+    if (!winner) {
+        return []
+    }
+    return [
+        { type: "chat.putMessage", text: `${winner.username} got it!`, replyTo: { messageId: winner.messageId } },
+        { type: "bot.releaseGrants", all: true },
+    ]
+})
+
+bot.on("control.revoked", (trigger) => {
+    players.delete(trigger.userId)
+    return []
+})
+```
+
+Release grants with `bot.releaseGrants` as soon as a game ends; otherwise, the clients see a "Playing with bot" banner
+and your bot continues receiving those players' messages until they revoke the grant, or it expires after 8 hours.
+Grants also survive canvas clears and restores, so if your game depends on the canvas, end it and release its grants on
+`sp.resync`.
 
 ## The scratchpad preview
 

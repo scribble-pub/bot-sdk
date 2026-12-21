@@ -9,9 +9,44 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Because this package is also the reference implementation of the Bot API, each release provides API changes as well to
 help developing custom clients.
 
+## [0.8.0] (Unreleased)
+
+Supported by the web clients, fully supported in the upcoming iOS app version 1.2 and partially works in 1.1
+(displays an "outdated version" warning and doesn't recognize the `chat` grant provided for informational purposes;
+the grant itself works, though).
+
+### Server API
+
+#### New
+
+- **Grants.** Menu buttons, chat buttons, and action chat commands can now include `grants` to request `view` (allowing
+  your bot to switch the layer and frame the user draws on) and/or `chat` (forwarding their public chat messages to your
+  bot). Pressing the button delivers the session's active permissions in `granted`, and `sp.resync` reports all `grants`
+  your bot currently holds. Grants are scoped to a browser session in a room, survive canvas clears and restores, and
+  expire 8 hours (`BOT_GRANT_TTL_SECONDS`) after the last granting button press.
+- **`chat.playerMessages` trigger:** delivers public chat messages from users who have granted `chat`. Messages that
+  mention or reply to your bot are delivered both here and as `chat.addressed`.
+- **Player messages survive a server restart:** what your bot was not given yet comes after it, and the last few may come
+  again (skip a `messageId` you handled). A refused `chat.playerMessages` is sent again, up to three times, and messages
+  older than 15 minutes are not sent.
+- **Overlay layers:** `sp.putLayer` takes `position: {at: "overlay"}` and makes a layer that stays above all the others,
+  so people can't draw over it (a game's drawer layer, a HUD). It needs the `sp.overlay` permission in the room; without
+  it the layer is an ordinary one at the top. `sp.layer` has `overlay: true` on such layers.
+- **`control.revoked` trigger:** fires when a user revokes a grant or when a grant expires.
+- **`sp.setView` action:** moves users who granted `view` to a specific layer and optional frame. The last view set by
+  your bot is remembered and re-applied when the user reconnects, until the canvas is cleared or restored.
+- **`bot.releaseGrants` action:** releases specific grants or all grants held by your bot in the room.
+
+### SDK
+
+#### Added
+
+- Types, validation, and `bot.on` handlers for grants (`BotGrant`, `Grant`, `PlayerMessagesTrigger`, `PlayerMessage`,
+  `GrantRevokedTrigger`, `SetViewAction`, `ReleaseGrantsAction`), plus `MAX_BOT_GRANTS` and `BOT_GRANT_TTL_SECONDS`.
+
 ## [0.7.0]
 
-Supported iOS app version: 1.1.
+Supported by the web clients and the iOS app version 1.1.
 
 ### Server API
 
@@ -90,7 +125,7 @@ Supported iOS app version: 1.1.
 
 ## [0.6.0]
 
-Supported iOS app version: 1.1.
+Supported by the web clients and the iOS app version 1.1.
 
 More interaction capabilities with [memory](packages/bot-sdk/README.md#memory), [menus](packages/bot-sdk/README.md#menus), and [manual layers](packages/bot-sdk/README.md#layers-and-frames).
 
@@ -163,7 +198,7 @@ More interaction capabilities with [memory](packages/bot-sdk/README.md#memory), 
 
 ## [0.5.0]
 
-Supported iOS app version: 1.0.
+Supported by the web clients and the iOS app version 1.0.
 
 **Bots can draw.** A bot can draw lines on any layer, create its own layers, animate them with frames, and
 replace or remove what it has drawn. Everything is identified by the bot's own local IDs, so drawing is currently fully

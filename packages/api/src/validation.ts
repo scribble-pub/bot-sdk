@@ -5,6 +5,7 @@ import {
     type HookResponse,
     type IncomingTrigger,
     MAX_ACTIONS,
+    MAX_BOT_GRANTS,
     MAX_CHAT_BUTTONS,
     MAX_CHAT_COMMAND_TEXT,
     MAX_CHAT_COMMANDS,
@@ -88,6 +89,7 @@ const ButtonPressedTriggerSchema = z.looseObject({
             .optional(),
         chatCommands: z.looseObject({}).optional(),
     }),
+    granted: z.looseObject({ grantId: z.string(), grants: z.array(z.string()) }).optional(),
 })
 
 const SpResyncTriggerSchema = z.looseObject({
@@ -95,12 +97,46 @@ const SpResyncTriggerSchema = z.looseObject({
     ...contextFields,
     type: z.literal("sp.resync"),
     reason: z.string(),
+    grants: z
+        .array(
+            z.looseObject({ grantId: z.string(), userId: z.string(), grants: z.array(z.string()) }),
+        )
+        .optional(),
+})
+
+const PlayerMessagesTriggerSchema = z.looseObject({
+    ...baseFields,
+    ...contextFields,
+    type: z.literal("chat.playerMessages"),
+    messages: z.array(
+        z.looseObject({
+            messageId: z.number(),
+            timestamp: z.number(),
+            arrivedAt: z.number().optional(),
+            text: z.string(),
+            username: z.string(),
+            userId: z.string(),
+            recipientKey: z.string(),
+            privileged: z.boolean().optional(),
+        }),
+    ),
+})
+
+const GrantRevokedTriggerSchema = z.looseObject({
+    ...baseFields,
+    ...contextFields,
+    type: z.literal("control.revoked"),
+    grantId: z.string(),
+    userId: z.string(),
+    reason: z.string(),
 })
 
 const triggerSchemasByType: Record<SupportedTriggerType, z.ZodType> = {
     "chat.addressed": ChatAddressedTriggerSchema,
     "button.pressed": ButtonPressedTriggerSchema,
     "sp.resync": SpResyncTriggerSchema,
+    "chat.playerMessages": PlayerMessagesTriggerSchema,
+    "control.revoked": GrantRevokedTriggerSchema,
 }
 
 // Parse the common base fields first to avoid throwing 400 errors for unsupported trigger types.
@@ -202,14 +238,14 @@ const drawingLocalIdField = z.number().int().min(1)
 
 const LayerPositionSchema = z
     .looseObject({
-        at: z.enum(["top", "bottom", "above", "below"]),
+        at: z.enum(["top", "bottom", "overlay", "above", "below"]),
         layerId: z.number().int().min(0).optional(),
         layerLocalId: drawingLocalIdField.optional(),
     })
     .superRefine((position, ctx) => {
         const layers =
             (position.layerId !== undefined ? 1 : 0) + (position.layerLocalId !== undefined ? 1 : 0)
-        if (position.at === "top" || position.at === "bottom") {
+        if (position.at === "top" || position.at === "bottom" || position.at === "overlay") {
             if (layers > 0) {
                 ctx.addIssue({
                     code: "custom",
@@ -325,6 +361,7 @@ const MenuButtonSchema = z.looseObject({
     label: oneLine(40).refine((s) => s.trim() !== "", { message: "must not be blank" }),
     desc: oneLine(100).optional(),
     payload: jsonOfAtMost(MAX_MENU_PAYLOAD_BYTES).optional(),
+    grants: z.array(z.enum(["view", "chat"])).optional(),
 })
 
 function checkUniqueIds(buttons: { id: string }[], ctx: z.RefinementCtx): void {
@@ -341,7 +378,29 @@ function checkUniqueIds(buttons: { id: string }[], ctx: z.RefinementCtx): void {
     })
 }
 
+const GrantsSchema = z.array(z.enum(["view", "chat"])).optional()
+
+const GrantIdsSchema = z.array(z.string().min(1)).min(1).max(MAX_BOT_GRANTS)
+
+const SetViewActionSchema = z.looseObject({
+    type: z.literal("sp.setView"),
+    grants: GrantIdsSchema,
+    layerLocalId: z.number().int().min(1),
+    frameLocalId: z.number().int().min(1).optional(),
+})
+
+const ReleaseGrantsActionSchema = z
+    .looseObject({
+        type: z.literal("bot.releaseGrants"),
+        grants: GrantIdsSchema.optional(),
+        all: z.literal(true).optional(),
+    })
+    .refine((action) => (action.all === undefined) !== (action.grants === undefined), {
+        message: "give either grants or all",
+    })
+
 const ChatButtonSchema = z.looseObject({
+    grants: GrantsSchema,
     id: MenuButtonSchema.shape.id,
     label: MenuButtonSchema.shape.label,
     payload: MenuButtonSchema.shape.payload,
@@ -366,8 +425,16 @@ const ChatCommandSchema = z
             .optional(),
         payload: MenuButtonSchema.shape.payload,
         visibleToPrivileged: z.boolean().optional(),
+        grants: GrantsSchema,
     })
     .superRefine((command, ctx) => {
+        if (command.text !== undefined && command.grants?.length) {
+            ctx.addIssue({
+                code: "custom",
+                path: ["grants"],
+                message: "a command with text goes into the input, so it grants nothing",
+            })
+        }
         if (command.text !== undefined && command.payload !== undefined) {
             ctx.addIssue({
                 code: "custom",
@@ -409,6 +476,8 @@ const ActionSchema: z.ZodType<Action> = z.discriminatedUnion("type", [
     SetCommandsActionSchema,
     CheckSessionActionSchema,
     ClearActionSchema,
+    SetViewActionSchema,
+    ReleaseGrantsActionSchema,
     PutLayerActionSchema,
     RemoveLayerActionSchema,
     PutObjectActionSchema,
@@ -459,8 +528,13 @@ function checkFrameOwners(actions: Action[], ctx: z.RefinementCtx): void {
 function checkSessionFirst(actions: Action[], ctx: z.RefinementCtx): void {
     const drawing = actions
         .map((action, i) => ({ action, i }))
-        // sp.clear is not a part of the drawing.
-        .filter(({ action }) => action.type.startsWith("sp.") && action.type !== "sp.clear")
+        // sp.clear and sp.setView are not part of the drawing.
+        .filter(
+            ({ action }) =>
+                action.type.startsWith("sp.") &&
+                action.type !== "sp.clear" &&
+                action.type !== "sp.setView",
+        )
     for (const { action, i } of drawing.slice(1)) {
         if (action.type === "sp.checkSession") {
             ctx.addIssue({

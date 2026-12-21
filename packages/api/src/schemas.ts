@@ -1,7 +1,13 @@
 /**
  * The trigger types this package version supports.
  */
-export const SUPPORTED_TRIGGER_TYPES = ["chat.addressed", "button.pressed", "sp.resync"] as const
+export const SUPPORTED_TRIGGER_TYPES = [
+    "chat.addressed",
+    "button.pressed",
+    "sp.resync",
+    "chat.playerMessages",
+    "control.revoked",
+] as const
 
 /**
  * The largest value a local message ID can contain.
@@ -50,6 +56,16 @@ export const RECIPIENT_KEY_TTL_SECONDS = 8 * 60 * 60
  * The most buttons a chat message of your bot can have ({@link ChatButton}).
  */
 export const MAX_CHAT_BUTTONS = 15
+
+/**
+ * The maximum number of browser sessions from which your bot can hold grants ({@link BotGrant}) in a room at once.
+ */
+export const MAX_BOT_GRANTS = 100
+
+/**
+ * How long a session's grants remain active after the last button press that granted one, in seconds.
+ */
+export const BOT_GRANT_TTL_SECONDS = 8 * 60 * 60
 
 /**
  * The most chat commands your bot can offer in a room ({@link SetCommandsAction}).
@@ -387,7 +403,158 @@ export type ButtonPressedTrigger = TriggerBase &
          * Where the button was.
          */
         source: ButtonSource
+
+        /**
+         * The grants currently held by your bot for the presser's browser session after this press.
+         *
+         * Omitted if the button did not request any grants, or if your bot already holds grants from
+         * {@link MAX_BOT_GRANTS} sessions in the room (which you can use to tell the user that the game is full).
+         */
+        granted?: Grant | undefined
     }
+
+/**
+ * A permission that a user can grant your bot for their browser session in the current room by pressing a button.
+ * The UI shows requested grants before the user presses the button.
+ *
+ * - `view`: allows your bot to switch the layer and frame the user draws on ({@link SetViewAction}).
+ * - `chat`: forwards the user's public chat messages to your bot ({@link PlayerMessagesTrigger}).
+ */
+export type BotGrant = "view" | "chat"
+
+/**
+ * The permissions granted to your bot by a single browser session in a room.
+ *
+ * Grants are not tied to the canvas, so they survive canvas clears and restores. A grant lasts for
+ * {@link BOT_GRANT_TTL_SECONDS} after the last button press that granted a permission, or until the user revokes it or
+ * your bot releases it ({@link ReleaseGrantsAction}).
+ *
+ * A user connected on two devices has two separate grants: identify users by `userId`, not `grantId`.
+ */
+export type Grant = {
+    /**
+     * An opaque identifier for this session's grant. Subsequent button presses from the same session keep the same ID.
+     */
+    grantId: string
+
+    grants: BotGrant[]
+}
+
+/**
+ * A batch of public chat messages sent by users who granted your bot `chat`, ordered oldest first. Messages from bots
+ * are not included.
+ *
+ * Messages that mention or reply to your bot are included here as well as delivered via {@link ChatAddressedTrigger}
+ * with the same `messageId`. When message order matters (such as judging guesses), process them here, since a
+ * `chat.addressed` trigger can arrive ahead of an earlier queued message.
+ *
+ * At most one `chat.playerMessages` trigger is in flight per room at a time; messages sent in the meantime are batched
+ * into the next trigger. If your bot cannot keep up, the oldest queued messages are dropped.
+ */
+export type PlayerMessagesTrigger = TriggerBase &
+    TriggerContext & {
+        type: "chat.playerMessages"
+
+        messages: PlayerMessage[]
+    }
+
+export type PlayerMessage = {
+    /**
+     * The room-global ID of the message (for example, to use when replying to it).
+     */
+    messageId: number
+
+    /**
+     * When the server accepted the message, in seconds since the Unix epoch.
+     *
+     * When ordering between messages matters (such as deciding who guessed first), compare {@link messageId} values
+     * rather than timestamps, since `messageId` reflects the canonical order accepted by the server.
+     */
+    timestamp: number
+
+    /**
+     * When the user's server instance received the message, in milliseconds since the Unix epoch.
+     *
+     * This is closer to when the user sent the message than {@link timestamp} (which includes forwarding delay to the
+     * main instance), but because clocks can differ across instances, its order may disagree with {@link messageId}.
+     * Omitted if unknown.
+     */
+    arrivedAt?: number | undefined
+
+    text: string
+    username: string
+
+    /**
+     * Same as {@link ChatTriggerBase.userId}.
+     */
+    userId: string
+
+    /**
+     * Same as {@link ChatTriggerBase.recipientKey}.
+     */
+    recipientKey: string
+
+    /**
+     * Same as {@link ChatTriggerBase.privileged}.
+     */
+    privileged?: boolean | undefined
+}
+
+/**
+ * Sent when a grant ends without your bot releasing it, so your bot can discard it.
+ */
+export type GrantRevokedTrigger = TriggerBase &
+    TriggerContext & {
+        type: "control.revoked"
+
+        grantId: string
+        userId: string
+
+        /**
+         * Why the grant ended: `"revoked"` if the user revoked it, or `"expired"` if it timed out.
+         */
+        reason: "revoked" | "expired" | (string & {})
+    }
+
+/**
+ * Switches users who granted your bot `view` to one of your bot's layers (for example, a layer restricted to the
+ * current drawer in a game).
+ *
+ * If a user is mid-stroke, the stroke finishes before the view changes. Unknown, expired, or non-`view` grants are
+ * skipped, as are nonexistent layers or frames. This action is applied after the request's drawing actions (so the
+ * target layer may be created in the same request), requires drawing permission, and is skipped if a
+ * {@link CheckSessionAction} cancels the drawing.
+ *
+ * The target view is remembered across reconnects and re-applied whenever the session reconnects, until you move it
+ * elsewhere, the grant ends, or the canvas is cleared or restored. Be sure to move users back once they no longer need
+ * to draw on that layer.
+ */
+export type SetViewAction = {
+    type: "sp.setView"
+
+    /**
+     * The {@link Grant.grantId} values to target (between 1 and {@link MAX_BOT_GRANTS}).
+     */
+    grants: string[]
+
+    layerLocalId: number
+
+    /**
+     * The frame within the layer to switch to. If omitted, the layer's currently displayed frame is used.
+     */
+    frameLocalId?: number | undefined
+}
+
+/**
+ * Releases grants held by your bot (for example, when a game ends) so it stops receiving those users' messages and
+ * controlling their view. Specify either `grants` or `all`.
+ */
+export type ReleaseGrantsAction = {
+    type: "bot.releaseGrants"
+
+    grants?: string[] | undefined
+    all?: true | undefined
+}
 
 /**
  * Where a pressed button was: exactly one of the fields is set.
@@ -441,12 +608,23 @@ export type SpResyncTrigger = TriggerBase &
          * (the canvas's own backup, after a server restart).
          */
         reason: "cleared" | "restored" | "restarted" | (string & {})
+
+        /**
+         * The grants your bot currently holds in the room, since grants survive canvas clears and restores. Omitted if
+         * your bot holds none.
+         */
+        grants?: (Grant & { userId: string })[] | undefined
     }
 
 /**
  * A specific event that caused this webhook to fire, supported by this package version.
  */
-export type Trigger = ChatAddressedTrigger | ButtonPressedTrigger | SpResyncTrigger
+export type Trigger =
+    | ChatAddressedTrigger
+    | ButtonPressedTrigger
+    | SpResyncTrigger
+    | PlayerMessagesTrigger
+    | GrantRevokedTrigger
 
 /**
  * A trigger object as it comes from the platform.
@@ -607,6 +785,11 @@ export type ChatButton = {
      * message; no one else can press it. Unlike {@link PutMessagePayload.visibleToPrivileged}, there is no badge.
      */
     visibleToPrivileged?: boolean | undefined
+
+    /**
+     * Permissions granted to your bot when a user presses this button.
+     */
+    grants?: BotGrant[] | undefined
 }
 
 /**
@@ -672,6 +855,11 @@ export type ChatCommand = {
      * {@link ChatTriggerBase.privileged} when it arrives.
      */
     visibleToPrivileged?: boolean | undefined
+
+    /**
+     * Permissions granted to your bot when a user invokes this command. Cannot be used together with {@link text}.
+     */
+    grants?: BotGrant[] | undefined
 }
 
 /**
@@ -708,12 +896,16 @@ export type AddMessagePayload = PutMessagePayload
  */
 export type LayerPosition = {
     /**
-     * - `top`: above all other layers.
+     * - `top`: above all other ordinary layers (and below the overlay ones, if there are any).
      * - `bottom`: below all other layers, the background one included.
+     * - `overlay`: an overlay layer on top of everything: nobody can put a layer above it, so people can't draw over
+     *   it. Needs the `sp.overlay` permission in the room; without it, the layer is an ordinary one, as for `top`.
      * - `above`, `below`: right next to the layer given by {@link LayerPosition.layerId} or
      *   {@link LayerPosition.layerLocalId}, exactly one of them. If that layer is not there, the new one goes on top.
+     *   Next to an overlay layer, the new layer is an overlay one too (with the permission), and next to an ordinary
+     *   one it stays below the overlay layers.
      */
-    at: "top" | "bottom" | "above" | "below"
+    at: "top" | "bottom" | "overlay" | "above" | "below"
 
     /**
      * The global ID of any layer, e.g. {@link FOREGROUND_LAYER_ID} or one from {@link ScratchpadLayerMessage.layerId}.
@@ -947,6 +1139,11 @@ export type MenuButton = {
      * person saw in {@link ButtonPressedTrigger.payload}.
      */
     payload?: Json | undefined
+
+    /**
+     * Permissions granted to your bot when a user presses this button.
+     */
+    grants?: BotGrant[] | undefined
 }
 
 /**
@@ -1035,6 +1232,8 @@ export type Action =
     | SetCommandsAction
     | CheckSessionAction
     | ClearAction
+    | SetViewAction
+    | ReleaseGrantsAction
     | PutLayerAction
     | RemoveLayerAction
     | PutObjectAction
@@ -1224,6 +1423,12 @@ export type ScratchpadLayerMessage = {
      * Present on `roll` and `random` layers: positive group ID shared by synchronized layers in the same mode.
      */
     animationGroup?: number | undefined
+
+    /**
+     * `true` on an overlay layer: one a bot made with `position: {at: "overlay"}`, kept above all the others.
+     * Absent on ordinary layers.
+     */
+    overlay?: boolean | undefined
 
     /**
      * The {@link PutLayerPayload.localId} your bot gave this layer.

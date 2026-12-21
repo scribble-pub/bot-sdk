@@ -6,7 +6,9 @@ import type {
     GetLogoOptions,
     GetScratchpadPreviewOptions,
     GetScratchpadStateOptions,
+    GrantRevokedTrigger,
     IncomingTrigger,
+    PlayerMessagesTrigger,
     ScratchpadStateResponse,
     SpResyncTrigger,
     SupportedTriggerType,
@@ -29,6 +31,7 @@ export type {
     AddMessageAction,
     AddMessagePayload,
     AnimationMode,
+    BotGrant,
     ButtonPressedTrigger,
     ButtonSource,
     ChatAddressedTrigger,
@@ -41,6 +44,8 @@ export type {
     GetLogoOptions,
     GetScratchpadPreviewOptions,
     GetScratchpadStateOptions,
+    Grant,
+    GrantRevokedTrigger,
     HookRequest,
     HookResponse,
     IncomingTrigger,
@@ -48,6 +53,8 @@ export type {
     LayerPosition,
     MenuButton,
     OutboundReplyTarget,
+    PlayerMessage,
+    PlayerMessagesTrigger,
     PutLayerAction,
     PutLayerPayload,
     PutMessageAction,
@@ -55,6 +62,7 @@ export type {
     PutObjectAction,
     PutObjectPayload,
     RegisterWebhookPayload,
+    ReleaseGrantsAction,
     RemoveLayerAction,
     RemoveObjectAction,
     RepliedMessage,
@@ -73,6 +81,7 @@ export type {
     SetMemoryAction,
     SetMenuAction,
     SetPlayheadAction,
+    SetViewAction,
     SpResyncTrigger,
     SupportedTriggerType,
     Trigger,
@@ -83,9 +92,11 @@ export type {
 export {
     BACKGROUND_FRAME_ID,
     BACKGROUND_LAYER_ID,
+    BOT_GRANT_TTL_SECONDS,
     FOREGROUND_FRAME_ID,
     FOREGROUND_LAYER_ID,
     MAX_ACTIONS,
+    MAX_BOT_GRANTS,
     MAX_CHAT_BUTTONS,
     MAX_CHAT_COMMAND_TEXT,
     MAX_CHAT_COMMANDS,
@@ -193,6 +204,8 @@ type EventMap = {
     "chat.addressed": Handler<ChatAddressedTrigger>
     "button.pressed": Handler<ButtonPressedTrigger>
     "sp.resync": Handler<SpResyncTrigger>
+    "chat.playerMessages": Handler<PlayerMessagesTrigger>
+    "control.revoked": Handler<GrantRevokedTrigger>
 }
 
 /**
