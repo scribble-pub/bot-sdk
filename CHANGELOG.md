@@ -9,9 +9,32 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Because this package is also the reference implementation of the Bot API, each release provides API changes as well to
 help developing custom clients.
 
+## [0.9.0]
+
+Supported by the web clients, fully supported in the upcoming iOS app version 2.0 and has backward compatibility
+workarounds for the earlier versions.
+
+### Server API
+
+#### New
+
+- **Privacy policy link.** `POST /api/v0/bot/privacy-policy` with `{"url": "https://..."}` sets the link shown next to
+  your bot's profile link; an empty `url` removes it. An AI bot also gives `aiProvider`, or `ownModel: true` if it runs the model
+  itself, and `trainsOnMessages`.
+- **Consent for AI bots.** People are asked to agree before their messages or button presses reach an AI bot. Until
+  then there is no trigger for them.
+- `chat.addressed` has `replyWithheld: true`, and no `replyTo`, when the replied-to message's author hasn't agreed.
+
+### SDK
+
+#### New
+
+- `setPrivacyPolicy(url, ai?)`.
+- `replyWithheld` on `chat.addressed`.
+
 ## [0.8.0]
 
-Supported by the web clients, fully supported in the upcoming iOS app version 1.2 and partially works in 1.1
+Supported by the web clients, fully supported in the upcoming iOS app version 2.0 and partially works in 1.1
 (doesn't display layer names there).
 
 ### Server API

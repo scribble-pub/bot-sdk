@@ -372,6 +372,12 @@ export type ChatAddressedTrigger = ChatTriggerBase & {
     replyToMessageId?: number | undefined
 
     /**
+     * Set when the message replies to someone's message that is left out, because its author hasn't agreed to your
+     * AI bot.
+     */
+    replyWithheld?: boolean | undefined
+
+    /**
      * The message this one replies to, while that message is still live.
      *
      * Present whether the reply targets one of your bot's messages or somebody else's — a user
@@ -687,6 +693,26 @@ export type RegisterWebhookPayload = {
      * The absolute `http`/`https` URL the platform should POST hooks to.
      */
     url: string
+}
+
+export type PrivacyPolicyPayload = {
+    /**
+     * The absolute `https` URL of your bot's privacy policy, or an empty string to remove it.
+     */
+    url: string
+
+    /**
+     * For an AI bot: the name of the AI provider, as people should read it. One line, at most 60 characters.
+     */
+    aiProvider?: string | undefined
+
+    /**
+     * For an AI bot: whether messages may be used to train AI, by you or your provider. People are told this when
+     * asked to agree to your bot, and asked again when it changes. Left out, they are told you haven't said.
+     */
+    /** You run the model yourself: no other company's AI gets the messages. Not with `aiProvider`. */
+    ownModel?: boolean | undefined
+    trainsOnMessages?: boolean | undefined
 }
 
 /**

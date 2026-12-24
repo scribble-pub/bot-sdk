@@ -12,6 +12,7 @@ import type {
     IncomingTrigger,
     ListAreasResponse,
     PlayerMessagesTrigger,
+    PrivacyPolicyPayload,
     ReleaseAreaOptions,
     ScratchpadStateResponse,
     SpResyncTrigger,
@@ -23,6 +24,7 @@ import {
     parseClaimAreaPayload,
     parseHookRequest,
     parseHookResponse,
+    parsePrivacyPolicyPayload,
     parseRegisterWebhookPayload,
     ScribblePubClient,
     SUPPORTED_TRIGGER_TYPES,
@@ -66,6 +68,7 @@ export type {
     OutboundReplyTarget,
     PlayerMessage,
     PlayerMessagesTrigger,
+    PrivacyPolicyPayload,
     PutLayerAction,
     PutLayerPayload,
     PutMessageAction,
@@ -304,6 +307,31 @@ class ScribblePubBot {
 
         const res = await this.client.registerWebhook(this.client.baseUrl, parsed.data)
         await this.assertOk("register webhook", res)
+    }
+
+    /**
+     * Sets the link to your bot's privacy policy, required by the
+     * [Bot Terms](https://scribble.pub/docs/bot-terms). People see it next to your bot's profile link.
+     * An empty string removes it.
+     *
+     * An AI bot also declares its provider and whether messages are used for training, which people read before
+     * agreeing to it. Each call replaces the whole declaration.
+     *
+     * @throws {ScribblePubValidationError} if `url` is neither empty nor an absolute `https` URL.
+     * @throws {ScribblePubApiError} if the platform rejects it.
+     */
+    async setPrivacyPolicy(url: string, ai?: Omit<PrivacyPolicyPayload, "url">): Promise<void> {
+        const parsed = parsePrivacyPolicyPayload({ ...ai, url })
+        if (!parsed.success) {
+            const [first] = parsed.errors
+            throw new ScribblePubValidationError(
+                `invalid privacy policy URL: ${first?.message ?? "does not match expected shape"}`,
+                parsed.errors,
+            )
+        }
+
+        const res = await this.client.setPrivacyPolicy(this.client.baseUrl, parsed.data)
+        await this.assertOk("set privacy policy", res)
     }
 
     /**

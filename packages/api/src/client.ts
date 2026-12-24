@@ -6,6 +6,7 @@ import type {
     GetScratchpadStateOptions,
     HookResponse,
     ListAreasResponse,
+    PrivacyPolicyPayload,
     RegisterWebhookPayload,
     ReleaseAreaOptions,
     ScratchpadStateResponse,
@@ -43,6 +44,16 @@ export class ScribblePubClient {
      */
     async registerWebhook(url: string, payload: RegisterWebhookPayload): Promise<Response> {
         return await this.post(`${url}/api/v0/bot/webhook/register`, payload)
+    }
+
+    /**
+     * Sets the link to your bot's privacy policy, which people see next to your bot's profile link.
+     * An empty `url` removes it.
+     *
+     * Calls `POST /api/v0/bot/privacy-policy`
+     */
+    async setPrivacyPolicy(url: string, payload: PrivacyPolicyPayload): Promise<Response> {
+        return await this.post(`${url}/api/v0/bot/privacy-policy`, payload)
     }
 
     /**

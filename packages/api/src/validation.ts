@@ -20,6 +20,7 @@ import {
     MAX_MENU_PAYLOAD_BYTES,
     MAX_PAYLOAD_BYTES,
     MIN_AREA_CLAIM_TTL_SECONDS,
+    type PrivacyPolicyPayload,
     type RegisterWebhookPayload,
     type SupportedTriggerType,
 } from "./schemas.js"
@@ -76,6 +77,7 @@ const ChatAddressedTriggerSchema = z.looseObject({
     type: z.literal("chat.addressed"),
     replyToMessageId: z.number().optional(),
     replyTo: RepliedMessageSchema.optional(),
+    replyWithheld: z.boolean().optional(),
 })
 
 const ButtonPressedTriggerSchema = z.looseObject({
@@ -596,6 +598,25 @@ export function parseRegisterWebhookPayload(
     data: unknown,
 ): { success: true; data: RegisterWebhookPayload } | { success: false; errors: ValidationError[] } {
     const result = RegisterWebhookPayloadSchema.safeParse(data)
+    return result.success
+        ? { success: true, data: result.data }
+        : { success: false, errors: toValidationErrors(result.error.issues) }
+}
+
+const PrivacyPolicyPayloadSchema: z.ZodType<PrivacyPolicyPayload> = z.object({
+    url: z.union([z.literal(""), z.url({ protocol: /^https$/ })]),
+    aiProvider: oneLine(60).optional(),
+    ownModel: z.boolean().optional(),
+    trainsOnMessages: z.boolean().optional(),
+})
+
+/**
+ * Validates a privacy policy URL before it is sent to the platform.
+ */
+export function parsePrivacyPolicyPayload(
+    data: unknown,
+): { success: true; data: PrivacyPolicyPayload } | { success: false; errors: ValidationError[] } {
+    const result = PrivacyPolicyPayloadSchema.safeParse(data)
     return result.success
         ? { success: true, data: result.data }
         : { success: false, errors: toValidationErrors(result.error.issues) }

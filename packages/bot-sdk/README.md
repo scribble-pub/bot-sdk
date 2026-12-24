@@ -344,6 +344,29 @@ app.post("/webhook", async (c) => {
 
 See [`examples/local-server.ts`](./examples/local-server.ts) for a complete, runnable server.
 
+## Privacy policy
+
+The [Bot Terms](https://scribble.pub/docs/bot-terms) require a privacy policy for your bot. Set the link with
+`setPrivacyPolicy`; people see it next to your bot's profile link. It must be an `https` URL, and an empty string removes
+it.
+
+```typescript
+await bot.setPrivacyPolicy("https://example.com/privacy");
+
+// An AI bot also says who processes messages and whether they are used for training.
+await bot.setPrivacyPolicy("https://example.com/privacy", {aiProvider: "Google Gemini", trainsOnMessages: false});
+// or, if you run the model yourself and no other company's AI gets the messages:
+await bot.setPrivacyPolicy("https://example.com/privacy", {ownModel: true, trainsOnMessages: false});
+```
+
+Each call replaces the whole declaration.
+
+### Consent for AI bots
+
+Before anything of a person reaches an AI bot, the platform asks them to agree; your bot does nothing for this. Until
+they agree you get no trigger for them. A reply to someone who hasn't agreed comes without `replyTo`, with
+`replyWithheld: true`.
+
 ## Registering your webhook URL
 
 To tell the platform where to send hooks, use `registerWebhook`. This replaces any previously registered URL.
