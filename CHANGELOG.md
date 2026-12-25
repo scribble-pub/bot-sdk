@@ -14,13 +14,16 @@ help developing custom clients.
 Supported by the web clients, fully supported in the upcoming iOS app version 2.0 and has backward compatibility
 workarounds for the earlier versions.
 
-**People know if their drawings train AI.** An AI bot that sees the canvas can now
-[declare](packages/bot-sdk/README.md#privacy-policy) that it doesn't train on drawings, so people can draw next to it
-without being warned first.
+This version further increases transparency by letting people know that their drawings can be used for training
+(will only be allowed in custom rooms). Also, it enhances bot gaming UX by giving a tool for AFK detection,
 
 ### Server API
 
 #### New
+
+- **`activity` grant**, next to `view` and `chat`.
+- **`sp.notifyActivity` action:** asks to be told when a particular player works with one of your bot's layers.
+- **`sp.layerActivity` trigger:** the player had activity on your layer. Sent once per grant and layer asked for.
 
 - **`trainsOnDrawings`** on `POST /api/v0/bot/privacy-policy`, for AI bots: whether the drawings the bot sees may be used
   to train AI. If an AI bot doesn't specify it, it counts as yes: people are then warned before drawing where the bot

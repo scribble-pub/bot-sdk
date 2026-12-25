@@ -10,6 +10,7 @@ import type {
     GetScratchpadStateOptions,
     GrantRevokedTrigger,
     IncomingTrigger,
+    LayerActivityTrigger,
     ListAreasResponse,
     PlayerMessagesTrigger,
     PrivacyPolicyPayload,
@@ -62,9 +63,11 @@ export type {
     HookResponse,
     IncomingTrigger,
     Json,
+    LayerActivityTrigger,
     LayerPosition,
     ListAreasResponse,
     MenuButton,
+    NotifyActivityAction,
     OutboundReplyTarget,
     PlayerMessage,
     PlayerMessagesTrigger,
@@ -230,6 +233,7 @@ type EventMap = {
     "sp.resync": Handler<SpResyncTrigger>
     "chat.playerMessages": Handler<PlayerMessagesTrigger>
     "control.revoked": Handler<GrantRevokedTrigger>
+    "sp.layerActivity": Handler<LayerActivityTrigger>
 }
 
 /**

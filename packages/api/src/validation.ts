@@ -139,12 +139,22 @@ const GrantRevokedTriggerSchema = z.looseObject({
     reason: z.string(),
 })
 
+const LayerActivityTriggerSchema = z.looseObject({
+    ...baseFields,
+    ...contextFields,
+    type: z.literal("sp.layerActivity"),
+    layerLocalId: z.number(),
+    grantId: z.string(),
+    userId: z.string(),
+})
+
 const triggerSchemasByType: Record<SupportedTriggerType, z.ZodType> = {
     "chat.addressed": ChatAddressedTriggerSchema,
     "button.pressed": ButtonPressedTriggerSchema,
     "sp.resync": SpResyncTriggerSchema,
     "chat.playerMessages": PlayerMessagesTriggerSchema,
     "control.revoked": GrantRevokedTriggerSchema,
+    "sp.layerActivity": LayerActivityTriggerSchema,
 }
 
 // Parse the common base fields first to avoid throwing 400 errors for unsupported trigger types.
@@ -365,12 +375,14 @@ function jsonOfAtMost(maxBytes: number) {
         })
 }
 
+const GrantsSchema = z.array(z.enum(["view", "chat", "activity"])).optional()
+
 const MenuButtonSchema = z.looseObject({
     id: z.string().regex(/^[A-Za-z0-9._-]{1,32}$/, "1 to 32 letters, digits, '-', '_' or '.'"),
     label: oneLine(40).refine((s) => s.trim() !== "", { message: "must not be blank" }),
     desc: oneLine(100).optional(),
     payload: jsonOfAtMost(MAX_MENU_PAYLOAD_BYTES).optional(),
-    grants: z.array(z.enum(["view", "chat"])).optional(),
+    grants: GrantsSchema,
 })
 
 function checkUniqueIds(buttons: { id: string }[], ctx: z.RefinementCtx): void {
@@ -387,8 +399,6 @@ function checkUniqueIds(buttons: { id: string }[], ctx: z.RefinementCtx): void {
     })
 }
 
-const GrantsSchema = z.array(z.enum(["view", "chat"])).optional()
-
 const GrantIdsSchema = z.array(z.string().min(1)).min(1).max(MAX_BOT_GRANTS)
 
 const SetViewActionSchema = z.looseObject({
@@ -396,6 +406,12 @@ const SetViewActionSchema = z.looseObject({
     grants: GrantIdsSchema,
     layerLocalId: z.number().int().min(1),
     frameLocalId: z.number().int().min(1).optional(),
+})
+
+const NotifyActivityActionSchema = z.looseObject({
+    type: z.literal("sp.notifyActivity"),
+    grants: GrantIdsSchema,
+    layerLocalId: z.number().int().min(1),
 })
 
 const ReleaseGrantsActionSchema = z
@@ -486,6 +502,7 @@ const ActionSchema: z.ZodType<Action> = z.discriminatedUnion("type", [
     CheckSessionActionSchema,
     ClearActionSchema,
     SetViewActionSchema,
+    NotifyActivityActionSchema,
     ReleaseGrantsActionSchema,
     PutLayerActionSchema,
     RemoveLayerActionSchema,
@@ -537,12 +554,13 @@ function checkFrameOwners(actions: Action[], ctx: z.RefinementCtx): void {
 function checkSessionFirst(actions: Action[], ctx: z.RefinementCtx): void {
     const drawing = actions
         .map((action, i) => ({ action, i }))
-        // sp.clear and sp.setView are not part of the drawing.
+        // sp.clear, sp.setView and sp.notifyActivity are not part of the drawing.
         .filter(
             ({ action }) =>
                 action.type.startsWith("sp.") &&
                 action.type !== "sp.clear" &&
-                action.type !== "sp.setView",
+                action.type !== "sp.setView" &&
+                action.type !== "sp.notifyActivity",
         )
     for (const { action, i } of drawing.slice(1)) {
         if (action.type === "sp.checkSession") {

@@ -1127,6 +1127,8 @@ granted:
   remembers this view across reconnects and reloads, remember to move players back when their turn ends.
 - **`chat`**: delivers the player's public chat messages via `chat.playerMessages`, even when they don't mention or
   reply to your bot.
+- **`activity`**: lets your bot use `sp.notifyActivity` to be notified when the player edits one of your bot's layers.
+  See [Is the player there?](#is-the-player-there).
 
 If a player mentions or replies to your bot while `chat` is granted, the message arrives in both `chat.addressed` and
 `chat.playerMessages` with the same `messageId`. When message order matters (such as judging who guessed first), always
@@ -1179,6 +1181,39 @@ Release grants with `bot.releaseGrants` as soon as a game ends; otherwise, the c
 and your bot continues receiving those players' messages until they revoke the grant, or it expires after 8 hours.
 Grants also survive canvas clears and restores, so if your game depends on the canvas, end it and release its grants on
 `sp.resync`.
+
+### Is the player there?
+
+A drawer who is AFK can stall a game. If players have granted `activity`, you can ask the platform to notify you
+when the drawer starts working on the specified layer, and run your own inactivity timer to detect AFK players:
+
+```typescript
+// When a turn starts (can be sent in the same response as sp.putLayer):
+{ type: "sp.notifyActivity", grants: [drawer.grantId], layerLocalId: 7 }
+
+bot.on("sp.layerActivity", (trigger) => {
+    // trigger.userId drew on layer trigger.layerLocalId — they're active.
+    clearTimeout(afkTimers.get(trigger.room))
+    return []
+})
+```
+
+- **One-shot notifications:** each `(grant, layer)` pair fires `sp.layerActivity` at most once per request. Send
+  `sp.notifyActivity` again if you want to be notified of the next edit; sending it while a request is already pending
+  has no effect.
+- **What counts as activity:** drawing, erasing, undo/redo, moving lines onto or off the layer, and editing the layer's
+  frames or settings. Selecting the layer, browsing frames, playback, dice rolls, rejected edits, and bot actions do
+  not count.
+- **Bot-owned layers only:** you can only watch layers created by your bot, not a player's activity across the rest of
+  the canvas.
+- **When requests expire:** pending requests are cleared when the grant ends, the layer is removed, or the canvas is
+  reset or reloaded. If you want to keep watching after `sp.resync` (which is also sent after a server restart), send
+  `sp.notifyActivity` again.
+- **Don't treat silence as proof someone left:** verify that `trigger.granted.grants` includes `"activity"` before
+  expecting notifications. Even with the grant, a player may have joined on one device and be drawing on another, so
+  check in (for example, with a "Still here?" prompt) before skipping their turn.
+- **Older iOS clients:** iOS app 1.1 and earlier won't list `activity` in the button's permission prompt, though the
+  grant still works.
 
 ## Canvas areas (cooperating with other bots)
 

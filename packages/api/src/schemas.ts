@@ -7,6 +7,7 @@ export const SUPPORTED_TRIGGER_TYPES = [
     "sp.resync",
     "chat.playerMessages",
     "control.revoked",
+    "sp.layerActivity",
 ] as const
 
 /**
@@ -456,8 +457,10 @@ export type ButtonPressedTrigger = TriggerBase &
  *
  * - `view`: allows your bot to switch the layer and frame the user draws on ({@link SetViewAction}).
  * - `chat`: forwards the user's public chat messages to your bot ({@link PlayerMessagesTrigger}).
+ * - `activity`: allows your bot to ask to be told when the user works on one of your bot's layers
+ *   ({@link NotifyActivityAction}).
  */
-export type BotGrant = "view" | "chat"
+export type BotGrant = "view" | "chat" | "activity"
 
 /**
  * The permissions granted to your bot by a single browser session in a room.
@@ -552,6 +555,46 @@ export type GrantRevokedTrigger = TriggerBase &
          */
         reason: "revoked" | "expired" | (string & {})
     }
+
+/**
+ * Sent when a user works on one of your bot's layers after your bot asked to be told ({@link NotifyActivityAction}), e.g.
+ * to tell a drawer who is thinking from one who is away.
+ *
+ * Only the first change is reported: ask again to be told of the next one.
+ */
+export type LayerActivityTrigger = TriggerBase &
+    TriggerContext & {
+        type: "sp.layerActivity"
+
+        layerLocalId: number
+        grantId: string
+        userId: string
+    }
+
+/**
+ * Asks for one {@link LayerActivityTrigger} per grant, when its user next works on your bot's layer: draws there,
+ * changes frame program or animation settings.
+ *
+ * Drawing, erasing, undoing, redoing, moving lines onto or off the layer, and adding, repeating, removing or reordering
+ * its frames count. Selecting the layer, browsing its frames, playback, dice rolls, rejected edits, and anything a bot
+ * does don't count.
+ *
+ * Unknown, expired, or non-`activity` grants are skipped, as is a nonexistent layer. Asking again while a request is
+ * pending changes nothing. A request ends when it's answered, the grant ends, the layer is removed, or the canvas is
+ * replaced or reloaded: ask again after {@link SpResyncTrigger}. This action is applied after the request's drawing
+ * actions (so the layer may be created in the same request), and is skipped if a {@link CheckSessionAction} cancels the
+ * drawing.
+ */
+export type NotifyActivityAction = {
+    type: "sp.notifyActivity"
+
+    /**
+     * The {@link Grant.grantId} values to target (between 1 and {@link MAX_BOT_GRANTS}).
+     */
+    grants: string[]
+
+    layerLocalId: number
+}
 
 /**
  * Switches users who granted your bot `view` to one of your bot's layers (for example, a layer restricted to the
@@ -662,6 +705,7 @@ export type Trigger =
     | SpResyncTrigger
     | PlayerMessagesTrigger
     | GrantRevokedTrigger
+    | LayerActivityTrigger
 
 /**
  * A trigger object as it comes from the platform.
@@ -1304,6 +1348,7 @@ export type Action =
     | CheckSessionAction
     | ClearAction
     | SetViewAction
+    | NotifyActivityAction
     | ReleaseGrantsAction
     | PutLayerAction
     | RemoveLayerAction
