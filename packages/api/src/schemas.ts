@@ -713,6 +713,12 @@ export type PrivacyPolicyPayload = {
     /** You run the model yourself: no other company's AI gets the messages. Not with `aiProvider`. */
     ownModel?: boolean | undefined
     trainsOnMessages?: boolean | undefined
+
+    /**
+     * For an AI bot: whether drawings it sees may be used to train AI. If not specified, it counts as yes: people are warned
+     * before they draw where the bot sees drawings. If it changes from false, the permission to see drawings is taken back in every room.
+     */
+    trainsOnDrawings?: boolean | undefined
 }
 
 /**

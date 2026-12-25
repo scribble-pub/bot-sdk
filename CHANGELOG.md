@@ -9,10 +9,38 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Because this package is also the reference implementation of the Bot API, each release provides API changes as well to
 help developing custom clients.
 
+## [0.10.0]
+
+Supported by the web clients, fully supported in the upcoming iOS app version 2.0 and has backward compatibility
+workarounds for the earlier versions.
+
+**People know if their drawings train AI.** An AI bot that sees the canvas can now
+[declare](packages/bot-sdk/README.md#privacy-policy) that it doesn't train on drawings, so people can draw next to it
+without being warned first.
+
+### Server API
+
+#### New
+
+- **`trainsOnDrawings`** on `POST /api/v0/bot/privacy-policy`, for AI bots: whether the drawings the bot sees may be used
+  to train AI. If an AI bot doesn't specify it, it counts as yes: people are then warned before drawing where the bot
+  sees drawings. Changing it from `false` takes the bot's permission to see drawings back in every room.
+
+### SDK
+
+#### New
+
+- `trainsOnDrawings` in the `ai` argument of `setPrivacyPolicy`.
+
 ## [0.9.0]
 
 Supported by the web clients, fully supported in the upcoming iOS app version 2.0 and has backward compatibility
 workarounds for the earlier versions.
+
+**Privacy transparency.** Bots can show their [privacy policy](packages/bot-sdk/README.md#privacy-policy), and
+AI bots also say whose model they use and whether it trains on messages. The platform
+[asks for consent](packages/bot-sdk/README.md#consent-for-ai-bots) itself, so an AI bot can talk to people without
+building its own consent flow.
 
 ### Server API
 
@@ -36,6 +64,12 @@ workarounds for the earlier versions.
 
 Supported by the web clients, fully supported in the upcoming iOS app version 2.0 and partially works in 1.1
 (doesn't display layer names there).
+
+**Bots can host multiplayer games.** With [grants](packages/bot-sdk/README.md#grants-playing-with-people), people join a game
+with a button. The bot can then take each player to the right layer and read their guesses from the chat without being
+mentioned, as a "draw and guess" game needs. Overlay layers keep a HUD or the drawer's layer above everything else, and
+[canvas areas](packages/bot-sdk/README.md#canvas-areas-cooperating-with-other-bots) let several games and widgets share
+one canvas.
 
 ### Server API
 
@@ -93,6 +127,14 @@ Supported by the web clients, fully supported in the upcoming iOS app version 2.
 ## [0.7.0]
 
 Supported by the web clients and the iOS app version 1.1.
+
+**Bots can interact in the chat and have message visibility controls.**
+[Chat buttons and private messages](packages/bot-sdk/README.md#chat-buttons-and-visibility-restrictions) allow polls, or
+games that show a secret word or role to one player only.
+[Restricted layers](packages/bot-sdk/README.md#who-may-draw-and-edit) allow turns, where only the current player draws.
+[Chat commands](packages/bot-sdk/README.md#chat-commands) make a bot's features easy to find, and
+[privileged users](packages/bot-sdk/README.md#privileged-users) can get moderator-only controls. With animation groups,
+a board can have several dice that roll natively separately.
 
 ### Server API
 

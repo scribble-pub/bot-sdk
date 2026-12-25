@@ -354,12 +354,16 @@ it.
 await bot.setPrivacyPolicy("https://example.com/privacy");
 
 // An AI bot also says who processes messages and whether they are used for training.
-await bot.setPrivacyPolicy("https://example.com/privacy", {aiProvider: "Google Gemini", trainsOnMessages: false});
+await bot.setPrivacyPolicy("https://example.com/privacy", {aiProvider: "Google Gemini", trainsOnMessages: false, trainsOnDrawings: false});
 // or, if you run the model yourself and no other company's AI gets the messages:
-await bot.setPrivacyPolicy("https://example.com/privacy", {ownModel: true, trainsOnMessages: false});
+await bot.setPrivacyPolicy("https://example.com/privacy", {ownModel: true, trainsOnMessages: false, trainsOnDrawings: false});
 ```
 
 Each call replaces the whole declaration.
+
+An AI bot that leaves `trainsOnDrawings` out counts as one that trains on them. People are warned before
+drawing where it sees drawings. Changing it from
+`false` takes that permission back in every room.
 
 ### Consent for AI bots
 

@@ -608,6 +608,7 @@ const PrivacyPolicyPayloadSchema: z.ZodType<PrivacyPolicyPayload> = z.object({
     aiProvider: oneLine(60).optional(),
     ownModel: z.boolean().optional(),
     trainsOnMessages: z.boolean().optional(),
+    trainsOnDrawings: z.boolean().optional(),
 })
 
 /**
