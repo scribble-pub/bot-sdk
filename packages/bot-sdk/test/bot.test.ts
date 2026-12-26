@@ -7,6 +7,7 @@ import type {
     ChatAddressedTrigger,
     HookResponse,
     ScratchpadObjectPayload,
+    ShowTo,
 } from "../src/index.mjs"
 import ScribblePubBot, {
     AREAS,
@@ -853,6 +854,26 @@ describe("menus", () => {
         ])
         const body = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)
         expect(body.actions[0].hotspot).toEqual(hotspot)
+        vi.unstubAllGlobals()
+    })
+
+    it("accepts showTo on every kind of button, and not one that names no one", async () => {
+        const fetchMock = vi.fn<typeof fetch>(async () => Response.json({ ok: true }))
+        vi.stubGlobal("fetch", fetchMock)
+        const bot = new ScribblePubBot({ token: TOKEN })
+        const button = { id: "a", label: "A", showTo: ["notPlaying", "privileged"] as ShowTo[] }
+        await bot.sendActions("main", [
+            { type: "sp.setMenu", buttons: [button] },
+            { type: "chat.putMessage", text: "Hi", buttons: [button] },
+            { type: "chat.setCommands", commands: [button] },
+        ])
+        const body = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)
+        expect(body.actions[0].buttons[0].showTo).toEqual(["notPlaying", "privileged"])
+        for (const showTo of [[], ["everyone"]] as ShowTo[][]) {
+            await expect(
+                bot.sendActions("main", [{ type: "sp.setMenu", buttons: [{ ...button, showTo }] }]),
+            ).rejects.toThrow()
+        }
         vi.unstubAllGlobals()
     })
 

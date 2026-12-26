@@ -150,7 +150,7 @@ return [
         commands: [
             {id: "hint", label: "Get a hint", payload: {do: "hint"}},
             {id: "draw", label: "Draw a shape", text: "draw ‹count:3› ‹shape›"},
-            {id: "reset", label: "Reset game", payload: {do: "reset"}, visibleToPrivileged: true},
+            {id: "reset", label: "Reset game", payload: {do: "reset"}, showTo: ["privileged"]},
         ],
     },
 ];
@@ -162,8 +162,8 @@ return [
 - **Commands with `text`** put `@YourBot text` into the input to finish and send as an ordinary message. Placeholders
   (`‹name›` or `‹name:default›`) are selected one by one with Tab or a tap, and a message with one left in it isn't
   sent. Without placeholders, the caret goes to the end, so `draw a` suggests a prompt to finish.
-- **`visibleToPrivileged`** lists a command only for privileged users, and only they can press an action. Text can still
-  be typed by anyone.
+- **`showTo`** lists a command only for [some people](#who-sees-a-button), such as players or privileged users, and only
+  they can press an action. Text can still be typed by anyone.
 
 The list belongs to the chat: clearing the canvas keeps it. Send it again on `sp.resync`, which is sent to bots with
 chat commands after a clear, a restore from the gallery, or a server restart that may have brought back an older list.
@@ -1027,6 +1027,7 @@ Each `MenuButton` has:
 - **`desc`** (optional): a longer description shown on hover — a single line, at most 100 characters.
 - **`payload`** (optional): any JSON, up to `MAX_MENU_PAYLOAD_BYTES` (1 KiB). It travels sealed with the button, so
   people can't read or modify it, and comes back in `button.pressed`.
+- **`showTo`** (optional): [who sees the button](#who-sees-a-button), e.g. only those who play.
 
 ### Button presses and stale clicks
 
@@ -1122,8 +1123,7 @@ bot.on("button.pressed", (trigger) => {
   reach your bot — just be sure to give the message a `localId` when sending it so you can update or clear its buttons
   later.
 - **`visibleTo`** restricts who can see the message to up to 64 people, by the `recipientKey` of a trigger each of them
-  started, not by user IDs. Recipients see an indicator that the message isn't visible to everyone, and any reply to it
-  is only visible to users who can see both messages.
+  started, not by user IDs. Recipients see an indicator that the message isn't visible to everyone.
 - **Recipient keys** are how a person agrees to hear from your bot privately: your bot can't write to someone only because
   it knows their ID. A key is valid for 8 hours (`RECIPIENT_KEY_TTL_SECONDS`) in the room it came from.
   Every trigger brings a fresh key, so keep the latest per `userId`. An expired key is ignored without an error, and the
@@ -1133,8 +1133,8 @@ bot.on("button.pressed", (trigger) => {
   or start each round with "Still playing? [I'm in]" and whisper only to those who press. Everyone can see that a
   private message follows, and the word shows up when Alice is ready for it.
 - **`visibleToPrivileged: true`** shows the message to [privileged users](#privileged-users), with the same indicator:
-  either only to them, or to them in addition to users in `visibleTo`. On a button, it shows that button only to
-  privileged users among those who see the message, and only they can press it. Buttons have no indicators.
+  either only to them, or to them in addition to users in `visibleTo`. For a single button, use
+  [`showTo: ["privileged"]`](#who-sees-a-button).
 - **Chat outlives the canvas:** Clearing or restoring the canvas (`sp.resync`) leaves your messages and their buttons
   intact. For a game, the simplest approach is to end it on `sp.resync`: announce it in chat and clear the game's
   buttons.
@@ -1204,6 +1204,33 @@ Release grants with `bot.releaseGrants` as soon as a game ends; otherwise, the c
 and your bot continues receiving those players' messages until they revoke the grant, or it expires after 8 hours.
 Grants also survive canvas clears and restores, so if your game depends on the canvas, end it and release its grants on
 `sp.resync`.
+
+### Who sees a button
+
+Menu buttons, chat buttons and chat commands take `showTo`, so that people see only what they can use:
+
+```typescript
+[
+    { id: "join", label: "Join", grants: ["view", "chat"], showTo: ["notPlaying"] },
+    { id: "leave", label: "Leave", showTo: ["playing", "playingElsewhere"] },
+    { id: "start", label: "Start round", showTo: ["playing", "playingElsewhere", "privileged"] },
+]
+```
+
+- **`playing`**: this browser session has granted your bot something.
+- **`playingElsewhere`**: it hasn't, but the same user has on another device or in another browser.
+- **`notPlaying`**: neither. Guests have a different ID on each device, so they are `notPlaying` on the second one.
+- **`privileged`**: [privileged users](#privileged-users), whether they play or not.
+
+Several mean any of them; without `showTo`, everyone sees the button. It changes by itself as people join, leave or
+take their grants back.
+
+- **The server checks it on click:** a press by anyone else grants nothing and doesn't reach your bot. Older clients show
+  every button, but pressing one that isn't for the person does nothing.
+- **Check your own rules yourself:** whose turn it is, or whether the game is full. "Playing" only means that your bot
+  holds a grant, so if you turn someone away after a press that granted something, release that grant. Otherwise, they
+  stay "playing" and don't see "Join".
+- **Don't put secrets in it:** except for `privileged`, clients receive the button and only hide it.
 
 ### Is the player there?
 

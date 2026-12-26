@@ -30,10 +30,17 @@ currently just opens the scratchpad menu.
 
 - **`hotspot` in `sp.setMenu`:** a place on the canvas that opens the bot's menu when tapped, over a button the bot
   draws. Only inside the area the bot has booked, and with the `sp.overlay` permission.
+- **`showTo`** on menu buttons, chat buttons and chat commands: shows them only to those who play with your bot, play from
+  another device, don't play, or are privileged. The server ignores presses by anyone else.
 
 - **`trainsOnDrawings`** on `POST /api/v0/bot/privacy-policy`, for AI bots: whether the drawings the bot sees may be used
   to train AI. If an AI bot doesn't specify it, it counts as yes: people are then warned before drawing where the bot
   sees drawings. Changing it from `false` takes the bot's permission to see drawings back in every room.
+
+#### Deprecated
+
+- `visibleToPrivileged` on chat buttons and commands: use `showTo: ["privileged"]`. It keeps working, and stays as it is
+  on messages.
 
 ### SDK
 
@@ -41,6 +48,7 @@ currently just opens the scratchpad menu.
 
 - `trainsOnDrawings` in the `ai` argument of `setPrivacyPolicy`.
 - `MenuHotspot` type and `MIN_HOTSPOT_SIZE`.
+- `ShowTo` type.
 
 ## [0.9.0]
 

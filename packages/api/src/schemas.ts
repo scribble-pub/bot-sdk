@@ -468,6 +468,22 @@ export type ButtonPressedTrigger = TriggerBase &
 export type BotGrant = "view" | "chat" | "activity"
 
 /**
+ * Whom a button or chat command is for, by whether they play with your bot, i.e. have granted it something
+ * ({@link BotGrant}) in the room:
+ *
+ * - `playing`: this browser session has.
+ * - `playingElsewhere`: it hasn't, but another session of the same user has, e.g. on their phone. Guests have a
+ *   different user ID on each device, so they are `notPlaying` there.
+ * - `notPlaying`: neither.
+ * - `privileged`: privileged users ({@link ChatTriggerBase.privileged}), whether they play or not.
+ *
+ * Several mean any of them. Clients hide the button from everyone else, keeping up as people join and leave, and the
+ * server ignores their presses, so you don't have to check. It doesn't hide secrets: except for `privileged`, clients
+ * receive the button either way.
+ */
+export type ShowTo = "playing" | "playingElsewhere" | "notPlaying" | "privileged"
+
+/**
  * The permissions granted to your bot by a single browser session in a room.
  *
  * Grants are not tied to the canvas, so they survive canvas clears and restores. A grant lasts for
@@ -895,6 +911,8 @@ export type ChatButton = {
     /**
      * Shows the button only to privileged users ({@link ChatTriggerBase.privileged}) among those who see the
      * message; no one else can press it. Unlike {@link PutMessagePayload.visibleToPrivileged}, there is no badge.
+     *
+     * @deprecated Use {@link showTo} with `"privileged"`. If both are given, both have to be met.
      */
     visibleToPrivileged?: boolean | undefined
 
@@ -902,6 +920,11 @@ export type ChatButton = {
      * Permissions granted to your bot when a user presses this button.
      */
     grants?: BotGrant[] | undefined
+
+    /**
+     * Whom the button is for ({@link ShowTo}). Leave it out for everyone.
+     */
+    showTo?: ShowTo[] | undefined
 }
 
 /**
@@ -965,6 +988,8 @@ export type ChatCommand = {
      * Lists the command only for privileged users ({@link ChatTriggerBase.privileged}); only they can press an
      * action. A command with {@link text} is only hidden: anyone can type it, so check
      * {@link ChatTriggerBase.privileged} when it arrives.
+     *
+     * @deprecated Use {@link showTo} with `"privileged"`. If both are given, both have to be met.
      */
     visibleToPrivileged?: boolean | undefined
 
@@ -972,6 +997,12 @@ export type ChatCommand = {
      * Permissions granted to your bot when a user invokes this command. Cannot be used together with {@link text}.
      */
     grants?: BotGrant[] | undefined
+
+    /**
+     * Whom the command is for ({@link ShowTo}). Leave it out for everyone. A command with {@link text} is only hidden:
+     * anyone can type it.
+     */
+    showTo?: ShowTo[] | undefined
 }
 
 /**
@@ -1264,6 +1295,11 @@ export type MenuButton = {
      * Permissions granted to your bot when a user presses this button.
      */
     grants?: BotGrant[] | undefined
+
+    /**
+     * Whom the button is for ({@link ShowTo}). Leave it out for everyone.
+     */
+    showTo?: ShowTo[] | undefined
 }
 
 /**

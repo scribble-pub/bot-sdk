@@ -381,12 +381,18 @@ function jsonOfAtMost(maxBytes: number) {
 
 const GrantsSchema = z.array(z.enum(["view", "chat", "activity"])).optional()
 
+const ShowToSchema = z
+    .array(z.enum(["playing", "playingElsewhere", "notPlaying", "privileged"]))
+    .min(1)
+    .optional()
+
 const MenuButtonSchema = z.looseObject({
     id: z.string().regex(/^[A-Za-z0-9._-]{1,32}$/, "1 to 32 letters, digits, '-', '_' or '.'"),
     label: oneLine(40).refine((s) => s.trim() !== "", { message: "must not be blank" }),
     desc: oneLine(100).optional(),
     payload: jsonOfAtMost(MAX_MENU_PAYLOAD_BYTES).optional(),
     grants: GrantsSchema,
+    showTo: ShowToSchema,
 })
 
 function checkUniqueIds(buttons: { id: string }[], ctx: z.RefinementCtx): void {
@@ -430,6 +436,7 @@ const ReleaseGrantsActionSchema = z
 
 const ChatButtonSchema = z.looseObject({
     grants: GrantsSchema,
+    showTo: ShowToSchema,
     id: MenuButtonSchema.shape.id,
     label: MenuButtonSchema.shape.label,
     payload: MenuButtonSchema.shape.payload,
@@ -455,6 +462,7 @@ const ChatCommandSchema = z
         payload: MenuButtonSchema.shape.payload,
         visibleToPrivileged: z.boolean().optional(),
         grants: GrantsSchema,
+        showTo: ShowToSchema,
     })
     .superRefine((command, ctx) => {
         if (command.text !== undefined && command.grants?.length) {

@@ -101,6 +101,7 @@ export type {
     SetMenuAction,
     SetPlayheadAction,
     SetViewAction,
+    ShowTo,
     SpResyncTrigger,
     SupportedTriggerType,
     Trigger,
