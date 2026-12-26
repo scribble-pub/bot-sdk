@@ -32,6 +32,8 @@ currently just opens the scratchpad menu.
   draws. Only inside the area the bot has booked, and with the `sp.overlay` permission.
 - **`showTo`** on menu buttons, chat buttons and chat commands: shows them only to those who play with your bot, play from
   another device, don't play, or are privileged. The server ignores presses by anyone else.
+- **"Play here":** players can share their grant with their other devices. It stays one grant with the same `grantId`, so
+  bots aren't told and needn't do anything.
 
 - **`trainsOnDrawings`** on `POST /api/v0/bot/privacy-policy`, for AI bots: whether the drawings the bot sees may be used
   to train AI. If an AI bot doesn't specify it, it counts as yes: people are then warned before drawing where the bot

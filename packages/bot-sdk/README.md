@@ -1195,7 +1195,10 @@ bot.on("chat.playerMessages", (trigger) => {
 })
 
 bot.on("control.revoked", (trigger) => {
-    players.delete(trigger.userId)
+    // the player may have another grant, from another device
+    if (players.get(trigger.userId) === trigger.grantId) {
+        players.delete(trigger.userId)
+    }
     return []
 })
 ```
@@ -1204,6 +1207,14 @@ Release grants with `bot.releaseGrants` as soon as a game ends; otherwise, the c
 and your bot continues receiving those players' messages until they revoke the grant, or it expires after 8 hours.
 Grants also survive canvas clears and restores, so if your game depends on the canvas, end it and release its grants on
 `sp.resync`.
+
+A grant is given by one browser session, but players can share it with their other devices: while they play on one, the
+others show "Play here". It stays one grant, with the same `grantId` and expiry, so your bot isn't told and doesn't need
+to do anything. Messages come from any of the devices, `sp.setView` moves the view on all of them, activity on any of
+them answers `sp.notifyActivity`, and leaving on one device ends the grant on all of them.
+
+A player who pressed your join button on two devices has two separate grants, though. One can end while the other goes on,
+so compare the `grantId` of `control.revoked` with the one you keep before removing the player.
 
 ### Who sees a button
 

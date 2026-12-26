@@ -69,7 +69,8 @@ export const RECIPIENT_KEY_TTL_SECONDS = 8 * 60 * 60
 export const MAX_CHAT_BUTTONS = 15
 
 /**
- * The maximum number of browser sessions from which your bot can hold grants ({@link BotGrant}) in a room at once.
+ * The maximum number of grants ({@link Grant}) your bot can hold in a room at once. One shared by several devices of a
+ * user counts once.
  */
 export const MAX_BOT_GRANTS = 100
 
@@ -451,7 +452,7 @@ export type ButtonPressedTrigger = TriggerBase &
          * The grants currently held by your bot for the presser's browser session after this press.
          *
          * Omitted if the button did not request any grants, or if your bot already holds grants from
-         * {@link MAX_BOT_GRANTS} sessions in the room (which you can use to tell the user that the game is full).
+         * {@link MAX_BOT_GRANTS} grants in the room (which you can use to tell the user that the game is full).
          */
         granted?: Grant | undefined
     }
@@ -490,11 +491,16 @@ export type ShowTo = "playing" | "playingElsewhere" | "notPlaying" | "privileged
  * {@link BOT_GRANT_TTL_SECONDS} after the last button press that granted a permission, or until the user revokes it or
  * your bot releases it ({@link ReleaseGrantsAction}).
  *
- * A user connected on two devices has two separate grants: identify users by `userId`, not `grantId`.
+ * A user connected on two devices can have two separate grants: identify users by `userId`, not `grantId`.
+ *
+ * The user can also share the grant with another of their devices, with "Play here" in the client. It stays one grant,
+ * with the same ID and expiry, so your bot isn't told and doesn't need to do anything: messages and activity come from
+ * any of the devices, {@link SetViewAction} moves the view on all of them, and the grant ends on all of them at once.
  */
 export type Grant = {
     /**
-     * An opaque identifier for this session's grant. Subsequent button presses from the same session keep the same ID.
+     * An opaque identifier for the grant. Subsequent button presses from the same session keep the same ID, and the
+     * user's devices that share the grant have the same one.
      */
     grantId: string
 
