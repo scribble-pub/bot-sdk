@@ -15,7 +15,10 @@ Supported by the web clients, fully supported in the upcoming iOS app version 2.
 workarounds for the earlier versions.
 
 This version further increases transparency by letting people know that their drawings can be used for training
-(will only be allowed in custom rooms). Also, it enhances bot gaming UX by giving a tool for AFK detection,
+(will only be allowed in custom rooms).
+
+Also, it enhances bot gaming UX by giving a tool for AFK detection and a clickable hospot on the canvas (!), which
+currently just opens the scratchpad menu.
 
 ### Server API
 
@@ -24,6 +27,9 @@ This version further increases transparency by letting people know that their dr
 - **`activity` grant**, next to `view` and `chat`.
 - **`sp.notifyActivity` action:** asks to be told when a particular player works with one of your bot's layers.
 - **`sp.layerActivity` trigger:** the player had activity on your layer. Sent once per grant and layer asked for.
+
+- **`hotspot` in `sp.setMenu`:** a place on the canvas that opens the bot's menu when tapped, over a button the bot
+  draws. Only inside the area the bot has booked, and with the `sp.overlay` permission.
 
 - **`trainsOnDrawings`** on `POST /api/v0/bot/privacy-policy`, for AI bots: whether the drawings the bot sees may be used
   to train AI. If an AI bot doesn't specify it, it counts as yes: people are then warned before drawing where the bot
@@ -34,6 +40,7 @@ This version further increases transparency by letting people know that their dr
 #### New
 
 - `trainsOnDrawings` in the `ai` argument of `setPrivacyPolicy`.
+- `MenuHotspot` type and `MIN_HOTSPOT_SIZE`.
 
 ## [0.9.0]
 

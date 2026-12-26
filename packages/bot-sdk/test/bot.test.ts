@@ -843,6 +843,19 @@ describe("menus", () => {
         vi.unstubAllGlobals()
     })
 
+    it("accepts a hotspot that opens the menu", async () => {
+        const fetchMock = vi.fn<typeof fetch>(async () => Response.json({ ok: true }))
+        vi.stubGlobal("fetch", fetchMock)
+        const bot = new ScribblePubBot({ token: TOKEN })
+        const hotspot = { x: 990, y: 690, width: 10, height: 10 }
+        await bot.sendActions("main", [
+            { type: "sp.setMenu", buttons: [{ id: "a", label: "A" }], hotspot },
+        ])
+        const body = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)
+        expect(body.actions[0].hotspot).toEqual(hotspot)
+        vi.unstubAllGlobals()
+    })
+
     it("rejects menus, memories and playheads that the platform does", async () => {
         const bot = new ScribblePubBot({ token: TOKEN })
         const bad: unknown[] = [
@@ -856,6 +869,21 @@ describe("menus", () => {
             { type: "sp.setMenu", buttons: [{ id: "a b", label: "A" }] },
             { type: "sp.setMenu", buttons: [{ id: "a", label: "  " }] },
             { type: "sp.setMenu", buttons: [{ id: "a", label: "A", payload: "x".repeat(1023) }] },
+            {
+                type: "sp.setMenu",
+                buttons: [],
+                hotspot: { x: 0, y: 0, width: 50, height: 50 },
+            },
+            {
+                type: "sp.setMenu",
+                buttons: [{ id: "a", label: "A" }],
+                hotspot: { x: 0, y: 0, width: 9, height: 50 },
+            },
+            {
+                type: "sp.setMenu",
+                buttons: [{ id: "a", label: "A" }],
+                hotspot: { x: 980, y: 0, width: 50, height: 50 },
+            },
             { type: "sp.setMemory", memory: "x".repeat(8191) },
             { type: "sp.setMemory", memory: 1, rev: -1 },
             { type: "sp.setMemory" },

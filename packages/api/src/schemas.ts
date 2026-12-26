@@ -34,6 +34,11 @@ export const MAX_PAYLOAD_BYTES = 4 * 1024 * 1024
 export const MAX_MENU_BUTTONS = 20
 
 /**
+ * The least width and height of {@link SetMenuAction.hotspot}, in canvas units.
+ */
+export const MIN_HOTSPOT_SIZE = 10
+
+/**
  * The largest {@link MenuButton.payload}, in bytes of JSON.
  */
 export const MAX_MENU_PAYLOAD_BYTES = 1024
@@ -1276,6 +1281,35 @@ export type SetMenuAction = {
      * At most {@link MAX_MENU_BUTTONS}.
      */
     buttons: MenuButton[]
+
+    /**
+     * A place on the canvas that opens the menu, over a button your bot draws there. It belongs to the menu: each
+     * `sp.setMenu` replaces it, and one without it removes it.
+     *
+     * It needs the `sp.overlay` permission in the room and must be inside the area your bot has booked
+     * ({@link ClaimAreaPayload}); otherwise the menu is set without it. When the booking ends or moves off it, the
+     * hotspot is removed and the menu stays.
+     */
+    hotspot?: MenuHotspot | undefined
+}
+
+/**
+ * A rectangle in canvas coordinates which opens your bot's menu when tapped. A drag that starts there still draws.
+ * Clients outline it on hover and press, and enlarge a small one for fingers.
+ */
+export type MenuHotspot = {
+    x: number
+    y: number
+
+    /**
+     * At least {@link MIN_HOTSPOT_SIZE}.
+     */
+    width: number
+
+    /**
+     * At least {@link MIN_HOTSPOT_SIZE}.
+     */
+    height: number
 }
 
 /**

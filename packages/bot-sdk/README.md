@@ -971,7 +971,8 @@ external storage (SQLite, Postgres, in-memory cache, etc.) alongside `sp.setMemo
 ## Menus
 
 `sp.setMenu` replaces your bot's interactive canvas menu with up to `MAX_MENU_BUTTONS` (20) buttons; an empty list
-removes it. People open the menu from your bot's entry in the drawing's participant list.
+removes it. People open the menu from your bot's entry in the drawing's participant list, or from
+[a button you draw on the canvas](#opening-the-menu-from-the-canvas).
 
 Build the menu from your bot's memory and send it whole each time. It is applied together with the rest of the answer or
 request.
@@ -1060,6 +1061,28 @@ bot.on("sp.resync", (trigger) => {
     return [{type: "sp.setMenu", buttons: menuFor(memory)}];
 });
 ```
+
+### Opening the menu from the canvas
+
+Draw a button and give the menu a `hotspot` over it. Tapping it opens your bot's menu:
+
+```typescript
+{
+    type: "sp.setMenu",
+    buttons: menuFor(memory),
+    hotspot: { x: 380, y: 300, width: 90, height: 34 },
+}
+```
+
+- It has to be inside the area your bot has [booked](#canvas-areas-cooperating-with-other-bots) and needs the `sp.overlay` permission.
+  Otherwise, the menu is set without it. Book the area before sending the menu.
+- When the booking expires, is released or moves off the hotspot, the hotspot is removed and the menu stays.
+- It belongs to the menu: send it with every `sp.setMenu`, or it is removed.
+- It must be on the canvas and at least `MIN_HOTSPOT_SIZE` (10) wide and high, and the menu must have buttons.
+- The client outlines it in your bot's color only while it's hovered or pressed. Draw a button on your own layer that
+  looks like one.
+- Only a tap opens the menu; a stroke that starts there is still drawn.
+- iOS apps before 2.0 don't support it and only suggest updating, so keep the menu reachable in other ways too.
 
 ## Chat buttons and visibility restrictions
 
@@ -1258,6 +1281,8 @@ const { x, y, width, height } = areaToBounds(granted); // defaults to 1000×700 
 - **Automatic cleanup:** bookings expire after `ttlSeconds` (default 30 minutes, max 8 hours), and are also dropped
   automatically if your bot's webhook trigger fails or its drawing permission in the room is revoked. Still, call
   `bot.releaseArea(room)` as soon as your game or drawing finishes so other bots can use the space right away.
+- **Menu hotspot:** a [menu's hotspot](#opening-the-menu-from-the-canvas) must be inside your booking, and is removed
+  when the booking ends or moves off it.
 - **Inspecting the board:** bots can call `bot.getClaimedAreas(room)` to see all active bookings (`mine: true` marks
   your own), and privileged users (`Bots: privileged user`) can check occupied segments in chat with `/areas`.
 

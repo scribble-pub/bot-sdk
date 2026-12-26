@@ -27,7 +27,7 @@ Menus and `sp.setMemory` belong to the drawing session (`spSession`). Chat comma
 ### Stateless bots (state fits in ≤ 8 KiB JSON)
 - Store all canvas state in `sp.setMemory` (`MAX_MEMORY_BYTES = 8192`).
 - Every trigger brings it back in `trigger.spMemory`.
-- Handle `sp.resync` (`cleared`, `restored`, `restarted`) by rebuilding `sp.setMenu` and `chat.setCommands` from `trigger.spMemory`.
+- Handle `sp.resync` (`cleared`, `restored`, `restarted`) by rebuilding `sp.setMenu` (with its `hotspot`, if you use one) and `chat.setCommands` from `trigger.spMemory`.
 
 ### Stateful bots (bot keeps its own SQLite/Postgres/cache alongside `sp.setMemory`)
 Never rely on `(room, spSession)` alone in your DB:

@@ -20,6 +20,7 @@ import {
     MAX_MENU_PAYLOAD_BYTES,
     MAX_PAYLOAD_BYTES,
     MIN_AREA_CLAIM_TTL_SECONDS,
+    MIN_HOTSPOT_SIZE,
     type PrivacyPolicyPayload,
     type RegisterWebhookPayload,
     type SupportedTriggerType,
@@ -33,6 +34,9 @@ const baseFields = {
     timestamp: z.number(),
     directUrl: z.string(),
 }
+
+const CANVAS_WIDTH = 1000
+const CANVAS_HEIGHT = 700
 
 // What every trigger from a room contains about the canvas (TriggerContext).
 const contextFields = {
@@ -474,10 +478,27 @@ const SetCommandsActionSchema = z.looseObject({
     commands: z.array(ChatCommandSchema).max(MAX_CHAT_COMMANDS).superRefine(checkUniqueIds),
 })
 
-const SetMenuActionSchema = z.looseObject({
-    type: z.literal("sp.setMenu"),
-    buttons: z.array(MenuButtonSchema).max(MAX_MENU_BUTTONS).superRefine(checkUniqueIds),
-})
+const MenuHotspotSchema = z
+    .looseObject({
+        x: z.number().min(0),
+        y: z.number().min(0),
+        width: z.number().min(MIN_HOTSPOT_SIZE),
+        height: z.number().min(MIN_HOTSPOT_SIZE),
+    })
+    .refine((h) => h.x + h.width <= CANVAS_WIDTH && h.y + h.height <= CANVAS_HEIGHT, {
+        message: `must be on the canvas (${CANVAS_WIDTH}×${CANVAS_HEIGHT})`,
+    })
+
+const SetMenuActionSchema = z
+    .looseObject({
+        type: z.literal("sp.setMenu"),
+        buttons: z.array(MenuButtonSchema).max(MAX_MENU_BUTTONS).superRefine(checkUniqueIds),
+        hotspot: MenuHotspotSchema.optional(),
+    })
+    .refine((menu) => !menu.hotspot || menu.buttons.length > 0, {
+        path: ["hotspot"],
+        message: "needs a menu with buttons to open",
+    })
 
 const SetMemoryActionSchema = z.looseObject({
     type: z.literal("sp.setMemory"),
