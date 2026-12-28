@@ -42,6 +42,7 @@ const CANVAS_HEIGHT = 700
 const contextFields = {
     spSession: z.number(),
     spMemory: z.json().optional(),
+    permissions: z.array(z.string()),
     triggerId: z.string(),
     attempt: z.number().int().min(1),
 }
@@ -152,6 +153,20 @@ const LayerActivityTriggerSchema = z.looseObject({
     userId: z.string(),
 })
 
+const RoomAddedTriggerSchema = z.looseObject({
+    ...baseFields,
+    ...contextFields,
+    type: z.literal("room.added"),
+})
+
+const RoomRemovedTriggerSchema = z.looseObject({
+    ...baseFields,
+    type: z.literal("room.removed"),
+    permissions: z.array(z.string()),
+    triggerId: z.string(),
+    attempt: z.number().int().min(1),
+})
+
 const triggerSchemasByType: Record<SupportedTriggerType, z.ZodType> = {
     "chat.addressed": ChatAddressedTriggerSchema,
     "button.pressed": ButtonPressedTriggerSchema,
@@ -159,6 +174,8 @@ const triggerSchemasByType: Record<SupportedTriggerType, z.ZodType> = {
     "chat.playerMessages": PlayerMessagesTriggerSchema,
     "control.revoked": GrantRevokedTriggerSchema,
     "sp.layerActivity": LayerActivityTriggerSchema,
+    "room.added": RoomAddedTriggerSchema,
+    "room.removed": RoomRemovedTriggerSchema,
 }
 
 // Parse the common base fields first to avoid throwing 400 errors for unsupported trigger types.

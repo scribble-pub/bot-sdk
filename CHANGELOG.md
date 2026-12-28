@@ -39,6 +39,15 @@ currently just opens the scratchpad menu.
   to train AI. If an AI bot doesn't specify it, it counts as yes: people are then warned before drawing where the bot
   sees drawings. Changing it from `false` takes the bot's permission to see drawings back in every room.
 
+- **`permissions` on every room trigger (`TriggerContext`):** sorted list of bot-facing permissions currently held in
+  the room (`room.read`, `chat.write`, `sp.draw`, `sp.fill`, `sp.clear`, `sp.overlay`, `sp.see`). `sp.see` means the
+  bot can see the current canvas (currently always present for non-AI bots; for AI bots, when `sp.ai.see` covers the
+  current drawing, updating via `sp.resync` when the canvas clears).
+- **`room.added` trigger:** sent when the bot gains access to a room (`room.read`), with full `TriggerContext`
+  (including `permissions`), so the bot can register initial chat commands or a menu right away.
+- **`room.removed` trigger:** sent when the bot loses access to a room (`room.read`), with `permissions: []` and no
+  `spSession`/`spMemory`; any actions returned in response are ignored.
+
 #### Deprecated
 
 - `visibleToPrivileged` on chat buttons and commands: use `showTo: ["privileged"]`. It keeps working, and stays as it is
@@ -51,6 +60,9 @@ currently just opens the scratchpad menu.
 - `trainsOnDrawings` in the `ai` argument of `setPrivacyPolicy`.
 - `MenuHotspot` type and `MIN_HOTSPOT_SIZE`.
 - `ShowTo` type.
+- `BotPermission`, `RoomAddedTrigger`, and `RoomRemovedTrigger` types, plus `permissions` on `TriggerContext`.
+- `"room.added"` and `"room.removed"` handlers on `ScribblePubBot.on` (`room.removed` also clears the cached room
+  origin).
 
 ## [0.9.0]
 

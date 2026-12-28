@@ -56,6 +56,7 @@ function hookPayload(overrides: Partial<ChatAddressedTrigger> = {}): AddressedPa
             messageId: 4210,
             directUrl: "https://eu.scribble.pub",
             spSession: 1764590000,
+            permissions: ["chat.write", "room.read", "sp.see"],
             triggerId: "t9f3Kq0Lz2mA",
             attempt: 1,
             ...overrides,
@@ -540,6 +541,7 @@ describe("menus", () => {
                 source: { participantMenu: {} },
                 spSession: 1764590000,
                 spMemory: { dice: [7] },
+                permissions: ["chat.write", "room.read", "sp.draw", "sp.see"],
                 triggerId: "t9f3Kq0Lz2mA",
                 attempt: 2,
             },
@@ -584,6 +586,7 @@ describe("menus", () => {
                 buttonId: "join",
                 source: { chatMsg: { messageId: 812, localId: 5 } },
                 spSession: 1764590000,
+                permissions: ["chat.write", "room.read", "sp.see"],
                 triggerId: "t9f3Kq0Lz2mA",
                 attempt: 1,
             },
@@ -616,6 +619,7 @@ describe("menus", () => {
                 payload: { do: "roll" },
                 source: { chatCommands: {} },
                 spSession: 1764590000,
+                permissions: ["chat.write", "room.read", "sp.see"],
                 triggerId: "t9f3Kq0Lz2mA",
                 attempt: 1,
             },
@@ -660,6 +664,7 @@ describe("menus", () => {
                     directUrl: "https://eu.scribble.pub",
                     reason: "cleared",
                     spSession: 1764590000,
+                    permissions: ["chat.write", "room.read", "sp.see"],
                     triggerId: "t9f3Kq0Lz2mA",
                     attempt: 1,
                 },
@@ -765,6 +770,7 @@ describe("menus", () => {
                     buttonId: "join",
                     source: { participantMenu: {} },
                     spSession: 1764590000,
+                    permissions: ["chat.write", "room.read", "sp.see"],
                     triggerId: "t9f3Kq0Lz2mA",
                     attempt: 1,
                 },
@@ -796,6 +802,7 @@ describe("menus", () => {
                     buttonId: "join",
                     source: { participantMenu: {} },
                     spSession: 1764590000,
+                    permissions: ["chat.write", "room.read", "sp.see"],
                     triggerId: "t9f3Kq0Lz2mA",
                     attempt: 1,
                 },
@@ -823,6 +830,7 @@ describe("menus", () => {
                     timestamp: 1,
                     directUrl: AP,
                     spSession: 42,
+                    permissions: ["chat.write", "room.read", "sp.draw", "sp.see"],
                     triggerId: "t9f3Kq0Lz2mA",
                     attempt: 1,
                 },
@@ -830,6 +838,58 @@ describe("menus", () => {
         )
         expect(res.status).toBe(200)
         expect((await res.json()).actions[0].buttons[0].label).toBe("Add a die to 42")
+    })
+
+    it("delivers room.added and room.removed to their handlers", async () => {
+        const bot = new ScribblePubBot({ token: TOKEN })
+        const removed = vi.fn()
+
+        bot.on("room.added", (trigger) => {
+            if (!trigger.permissions.includes("sp.draw")) {
+                return [{ type: "chat.putMessage", text: "chat only" }]
+            }
+            return [{ type: "sp.setMenu", buttons: [{ id: "draw", label: "Draw" }] }]
+        })
+        bot.on("room.removed", (trigger) => {
+            removed(trigger.room, trigger.permissions)
+            return undefined
+        })
+
+        const addedRes = await postHook(
+            bot,
+            JSON.stringify({
+                trigger: {
+                    type: "room.added",
+                    room: "studio",
+                    timestamp: 1,
+                    directUrl: AP,
+                    spSession: 42,
+                    permissions: ["chat.write", "room.read", "sp.draw", "sp.see"],
+                    triggerId: "t1",
+                    attempt: 1,
+                },
+            }),
+        )
+        expect(addedRes.status).toBe(200)
+        expect((await addedRes.json()).actions[0].type).toBe("sp.setMenu")
+
+        const removedRes = await postHook(
+            bot,
+            JSON.stringify({
+                trigger: {
+                    type: "room.removed",
+                    room: "studio",
+                    timestamp: 2,
+                    directUrl: AP,
+                    permissions: [],
+                    triggerId: "t2",
+                    attempt: 1,
+                },
+            }),
+        )
+        expect(removedRes.status).toBe(200)
+        expect(await removedRes.json()).toEqual({ actions: [] })
+        expect(removed).toHaveBeenCalledWith("studio", [])
     })
 
     it("accepts memory writes", async () => {
@@ -869,7 +929,7 @@ describe("menus", () => {
         ])
         const body = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)
         expect(body.actions[0].buttons[0].showTo).toEqual(["notPlaying", "privileged"])
-        for (const showTo of [[], ["everyone"]] as ShowTo[][]) {
+        for (const showTo of [[], ["everyone"]] as unknown as ShowTo[][]) {
             await expect(
                 bot.sendActions("main", [{ type: "sp.setMenu", buttons: [{ ...button, showTo }] }]),
             ).rejects.toThrow()

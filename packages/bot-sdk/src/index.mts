@@ -15,6 +15,8 @@ import type {
     PlayerMessagesTrigger,
     PrivacyPolicyPayload,
     ReleaseAreaOptions,
+    RoomAddedTrigger,
+    RoomRemovedTrigger,
     ScratchpadStateResponse,
     SpResyncTrigger,
     SupportedTriggerType,
@@ -42,6 +44,7 @@ export type {
     Area,
     AreaBounds,
     BotGrant,
+    BotPermission,
     ButtonPressedTrigger,
     ButtonSource,
     ChatAddressedTrigger,
@@ -86,7 +89,9 @@ export type {
     RemoveObjectAction,
     RepliedMessage,
     RgbaComponents,
+    RoomAddedTrigger,
     RoomMessage,
+    RoomRemovedTrigger,
     ScratchpadLayerMessage,
     ScratchpadMemoryMessage,
     ScratchpadMessage,
@@ -237,6 +242,8 @@ type EventMap = {
     "chat.playerMessages": Handler<PlayerMessagesTrigger>
     "control.revoked": Handler<GrantRevokedTrigger>
     "sp.layerActivity": Handler<LayerActivityTrigger>
+    "room.added": Handler<RoomAddedTrigger>
+    "room.removed": Handler<RoomRemovedTrigger>
 }
 
 /**
@@ -655,10 +662,14 @@ class ScribblePubBot {
             )
         }
 
-        this.roomInstanceMap.set(
-            parsedRequest.data.trigger.room.toLowerCase(),
-            parsedRequest.data.trigger.directUrl,
-        )
+        if (parsedRequest.data.trigger.type === "room.removed") {
+            this.roomInstanceMap.delete(parsedRequest.data.trigger.room.toLowerCase())
+        } else {
+            this.roomInstanceMap.set(
+                parsedRequest.data.trigger.room.toLowerCase(),
+                parsedRequest.data.trigger.directUrl,
+            )
+        }
 
         if (Object.keys(this.handlers).length === 0) {
             return Response.json({ error: "no handler registered" }, { status: 501 })

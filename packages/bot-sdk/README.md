@@ -51,13 +51,17 @@ A hook goes to the handler registered for its trigger type, already narrowed to 
 | `chat.addressed` | A message is addressed to your bot — it opens with the bot's tag, replies to one of the bot's own messages, or both             | `username`, `userId`, `privileged`, `messageId`, `text` (which includes the tag), and `replyToMessageId` plus `replyTo` on replies   |
 | `button.pressed` | Someone clicks a button in your bot's [menu](#menus), on one of its [chat messages](#chat-buttons-and-visibility-restrictions), or a [chat command](#chat-commands) action | `username`, `userId`, `privileged`, `buttonId`, `payload` (if set), and `source` (`participantMenu`, `chatMsg`, or `chatCommands`)   |
 | `sp.resync`      | The canvas was replaced and your bot had a [menu](#menus), [memory](#memory), or [chat commands](#chat-commands)                | `reason` (`cleared`, `restored`, or `restarted`)                                                                                      |
+| `room.added`     | Your bot gained access to a room (`room.read`), e.g. to register initial [chat commands](#chat-commands) or a [menu](#menus)    | `TriggerContext` (including `permissions`)                                                                                            |
+| `room.removed`   | Your bot lost access to a room (`room.read`), e.g. to clean up timers or external state (returned actions are ignored)          | `permissions` (`[]`), `triggerId`, `attempt`                                                                                          |
 
 Every trigger also contains `type`, `room`, `timestamp`, and `directUrl`, which describe the hook itself rather than
 what happened.
 
-Every trigger from a room also carries the canvas context (`TriggerContext`): `spSession` (the current drawing
-session), `spMemory` (what your bot remembers about this canvas, if anything — see [Memory](#memory)), `triggerId`
-(which stays the same across retry attempts), and `attempt` (`1` on the first try).
+Every trigger from a room (except `room.removed`) also carries the canvas context (`TriggerContext`): `spSession` (the
+current drawing session), `spMemory` (what your bot remembers about this canvas, if anything — see [Memory](#memory)),
+`permissions` (the bot-facing permissions your bot currently holds in the room — see
+[Room permissions](#room-permissions)), `triggerId` (which stays the same across retry attempts), and `attempt` (`1` on
+the first try).
 
 In chat, bots only receive webhooks when explicitly addressed. There are two ways to address a bot:
 
@@ -114,6 +118,25 @@ A response that misses the deadline is discarded, not retried. The only retries 
 concurrency for [memory](#memory): if an answer writes memory that has changed in the meantime, none of the answer is
 applied and the trigger is retried with the new memory — at most three attempts, with the same `triggerId` and an
 incremented `attempt`.
+
+### Room permissions
+
+Every room trigger includes `trigger.permissions` (sorted `BotPermission[]`), so your bot knows what it is allowed to
+do in the room without extra API calls:
+
+- `room.read` — access to the room.
+- `chat.write` — post chat messages, buttons, and chat commands.
+- `sp.draw` — draw on the canvas, manage layers, claim areas, and switch views.
+- `sp.fill` — draw filled polygons (`lineWidth: 0`) and wide lines (`> 2.5`).
+- `sp.clear` — clear the canvas.
+- `sp.overlay` — create overlay layers kept above all others (and canvas menu hotspots).
+- `sp.see` — read what others drew on the current canvas (state and preview). Non-AI bots always have it while in the
+  room; AI bots have it when their sight permission covers the current drawing (when a canvas clears and sight takes
+  effect, `sp.resync` carries `sp.see`).
+
+Use `room.added` to set up initial commands or menus based on `trigger.permissions`, and `room.removed` (where
+`permissions` is `[]` and returned actions are ignored) to clean up timers or external state. Simple bots that don't
+branch on permissions can ignore `trigger.permissions` and skip registering `room.added` / `room.removed`.
 
 ### User IDs
 

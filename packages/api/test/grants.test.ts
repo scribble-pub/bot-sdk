@@ -43,6 +43,7 @@ describe("grants", () => {
             timestamp: 1,
             directUrl: "https://x",
             spSession: 1,
+            permissions: ["room.read", "sp.draw", "sp.see"],
             triggerId: "t",
             attempt: 1,
             layerLocalId: 7,
@@ -60,6 +61,7 @@ describe("grants", () => {
             timestamp: 1,
             directUrl: "https://x",
             spSession: 1,
+            permissions: ["chat.write", "room.read", "sp.see"],
             triggerId: "t",
             attempt: 1,
             messages: [
@@ -76,5 +78,36 @@ describe("grants", () => {
         }
         expect(parseHookRequest({ trigger }).success).toBe(true)
         expect(parseHookRequest({ trigger: { ...trigger, messages: [{}] } }).success).toBe(false)
+    })
+
+    it("takes room.added and room.removed", () => {
+        const added = {
+            type: "room.added",
+            room: "r",
+            timestamp: 1,
+            directUrl: "https://x",
+            spSession: 1,
+            permissions: ["chat.write", "room.read", "sp.see"],
+            triggerId: "t",
+            attempt: 1,
+        }
+        expect(parseHookRequest({ trigger: added }).success).toBe(true)
+        expect(parseHookRequest({ trigger: { ...added, permissions: "room.read" } }).success).toBe(
+            false,
+        )
+
+        const removed = {
+            type: "room.removed",
+            room: "r",
+            timestamp: 1,
+            directUrl: "https://x",
+            permissions: [],
+            triggerId: "t",
+            attempt: 1,
+        }
+        expect(parseHookRequest({ trigger: removed }).success).toBe(true)
+        expect(parseHookRequest({ trigger: { ...removed, permissions: undefined } }).success).toBe(
+            false,
+        )
     })
 })

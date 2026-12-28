@@ -8,6 +8,8 @@ export const SUPPORTED_TRIGGER_TYPES = [
     "chat.playerMessages",
     "control.revoked",
     "sp.layerActivity",
+    "room.added",
+    "room.removed",
 ] as const
 
 /**
@@ -186,6 +188,29 @@ export type TriggerBase = {
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
 
 /**
+ * A room permission held by your bot, reported in {@link TriggerContext.permissions}.
+ *
+ * - `room.read`: access to the room.
+ * - `chat.write`: post chat messages, buttons, and chat commands.
+ * - `sp.draw`: draw on the canvas, manage layers, areas, and views.
+ * - `sp.fill`: draw filled or wide lines.
+ * - `sp.clear`: clear the canvas.
+ * - `sp.overlay`: create overlay layers kept above all others.
+ * - `sp.see`: read what others drew on the current canvas (state and preview).
+ *
+ * Expect more permission names in the future.
+ */
+export type BotPermission =
+    | "room.read"
+    | "chat.write"
+    | "sp.draw"
+    | "sp.fill"
+    | "sp.clear"
+    | "sp.overlay"
+    | "sp.see"
+    | (string & {})
+
+/**
  * What every trigger from a room tells your bot about the canvas, so your bot needs no storage of its own.
  *
  * Answers use optimistic concurrency, so answer as if your bot were the only one acting: an answer that writes
@@ -204,6 +229,11 @@ export type TriggerContext = {
      * brings back what there were before clearing. Absent on a fresh or cleared canvas.
      */
     spMemory?: Json | undefined
+
+    /**
+     * The bot-facing permissions your bot currently holds in the room, sorted alphabetically.
+     */
+    permissions: BotPermission[]
 
     /**
      * The same for every attempt of a trigger.
@@ -724,6 +754,42 @@ export type SpResyncTrigger = TriggerBase &
     }
 
 /**
+ * Sent when your bot gains access to a room (`room.read`).
+ *
+ * Use it to register initial chat commands ({@link SetCommandsAction}) or a menu ({@link SetMenuAction}),
+ * checking {@link TriggerContext.permissions} for what the bot is allowed to do in the room.
+ */
+export type RoomAddedTrigger = TriggerBase &
+    TriggerContext & {
+        type: "room.added"
+    }
+
+/**
+ * Sent when your bot loses access to a room (`room.read`).
+ *
+ * Use it to clean up any timers, games, or external state for the room. Any actions returned in response
+ * are ignored, since the bot no longer has access to the room.
+ */
+export type RoomRemovedTrigger = TriggerBase & {
+    type: "room.removed"
+
+    /**
+     * Always empty (`[]`), since the bot no longer has access to the room.
+     */
+    permissions: BotPermission[]
+
+    /**
+     * Same as {@link TriggerContext.triggerId}.
+     */
+    triggerId: string
+
+    /**
+     * Always `1`.
+     */
+    attempt: number
+}
+
+/**
  * A specific event that caused this webhook to fire, supported by this package version.
  */
 export type Trigger =
@@ -733,6 +799,8 @@ export type Trigger =
     | PlayerMessagesTrigger
     | GrantRevokedTrigger
     | LayerActivityTrigger
+    | RoomAddedTrigger
+    | RoomRemovedTrigger
 
 /**
  * A trigger object as it comes from the platform.
